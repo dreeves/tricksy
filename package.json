@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "quals": "node quals/gas-quals.js && node quals/page-quals.js",
-    "deploy": "node deploy.js"
+    "deploy": "node deploy.js",
+    "pics": "node pics.js"
   },
   "devDependencies": {
     "@google/clasp": "^3.3.0",

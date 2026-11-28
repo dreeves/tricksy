@@ -83,10 +83,13 @@ TAX") and an appendix on making a Sheet writable from a static site.
 - [quals/page-quals.js](quals/page-quals.js): the real index.html in
   headless Chrome at its real URL, with API requests answered by the
   real Code.gs on the fake. Screenshots land in quals/screenshots/.
+  It and pics.js find Chrome through [chrome.js](chrome.js).
 
 The page quals don't pin copy. They read `REC` and the answer key out
 of index.html and otherwise assert on structure, so copy edits don't
-break them.
+break them. The exceptions are functional words: the verdict ("AI",
+"human") and the certainty in the two sentences under the square, and
+the same two words in the corner labels.
 
 ## Schema changes
 
@@ -129,8 +132,68 @@ The page promises that text outside the poems is human-written unless
 it is red. Red is the `llm` class. Copy dreev supplies verbatim is
 human-written and gets no `llm` class. Where one element shows strings
 of both kinds, authorship travels with the string: each hint in
-`gate()` is paired with a boolean, the saving notice adds the class as
-it replaces the consent line, and the save-error sentence wraps only
-its diagnostic in an `llm` span. The colors qual in
+`gate()` is paired with a boolean, and `red()` wraps the LLM-written
+parts of a mixed line (the diagnostic inside the save-error sentence,
+the counts and separators around each guess in the tally). A guess as
+`says()` states it is in dreev's words, so it sits outside the red
+spans around it. The colors qual in
 [quals/page-quals.js](quals/page-quals.js) says which strings are
 whose.
+
+## Pictures
+
+`npm run pics` ([pics.js](pics.js)) redraws the three bitmaps the
+page's head points at: preview.png (the link preview: the real page's
+untouched slider, 1200x630) and, cut from
+[favicon.svg](favicon.svg), apple-touch-icon.png and favicon.ico.
+Rerun it after changing the slider's look or the favicon. It needs
+Chrome, and the network for the page's fonts.
+
+## The score
+
+People are shown their "accuracy score" (`accuracy` in the code), not
+the raw Brier score B: 100(1 - 4B), rounded. A perfect guess scores
+100, 50% on both poems would score 0, and a guess worse than a coin
+flip goes negative, down to -300.
+
+## The square
+
+- A guess is stated one way everywhere, by `says()`: "Poem A is AI
+  (with 72% certainty)", or "Poem A is 50/50" on the fence. Under the
+  square (where the sticky note covers the endings until the dot
+  moves), on every tally line, and for the average guess.
+- The corner labels sit inside the square. The rule for their
+  legibility: 4.5:1 contrast with the gradient behind them at its
+  least favorable point ([WebAIM](https://webaim.org/articles/contrast/)),
+  or a halo in a contrasting tone
+  ([EU data visualisation guide](https://data.europa.eu/apps/data-visualisation-guide/text-halos)).
+  A qual computes it in light and dark schemes.
+- Two dashed lines mark 50% on each axis, where the dot may not rest.
+- After the reveal, the true corner's label is boxed and an arrow runs
+  to it from the visitor's dot.
+- The sticky note is pinned between the first sentence's opening
+  words ("Poem A is ") and its ending, so it lies over both endings,
+  with room under it before the name field
+  (proximity: [NN/g](https://www.nngroup.com/articles/gestalt-proximity/)).
+
+## LLM-written text on the page
+
+It is red (see above) and it has no first-person pronouns: Claude is
+"Claude". Quotations and the poems are exempt. A qual scans the red
+text for them in every state of the page that shows any.
+
+## Affordances
+
+"Consistency about such things in general" (README, [TRI]):
+
+- The case file's heading keeps the browser's own disclosure triangle.
+- Everything that can take focus wears one focus ring, from one CSS
+  rule. A qual tabs through the revealed page and compares.
+
+## Failing loudly (rule 12)
+
+The page's script has no empty catch (a qual reads the source for
+one). Its early returns are state guards that real events reach (a
+press on the square after the reveal); a state that only a bug could
+reach is an assert. An uncaught error shows only in the console: the
+one failure the page itself reports is a failed save.
