@@ -179,10 +179,20 @@ dreev that turn did not mention it. The footer check was loosened
 
 The `guesses` tab's header row is the schema, and Code.gs refuses
 ("schema drift") when the two disagree. There is no migration. To
-change the columns: delete the `guesses` tab in the Sheet (or rename
-it, to keep the rows), then `npm run deploy`. The deploy's live smoke
-is the request that builds the fresh tab. In the other order the smoke
-fails with the drift message until the old tab is gone.
+change the columns, in this order:
+
+1. `npm run deploy`, with the old tab still in place.
+2. Wait until the live API answers with the drift message. That shows
+   Google is serving the new code; for a minute or so after a deploy
+   it can still serve the old.
+3. Delete the `guesses` tab in the Sheet (or rename it, to keep the
+   rows). The next request builds the fresh tab.
+4. Push the page, if its requests changed.
+
+Learned 2026-11-28, adding `dvtz`: the tab was deleted first, and the
+deploy's live check was served by the old code, which rebuilt the tab
+with the old columns. (That check only asks that GET lists guesses,
+which the old code does too.)
 
 Generalizing the columns to any number of poems (README, [GEN]) is
 shelved as of 2026-11-28. It can be done later without loss: each row

@@ -141,18 +141,20 @@ const DVID_RE =
 // to a login page it may not read). pulses lists each pulse's
 // address, warnings what the page told the console. tick is how long
 // the page's poll period lasts in this world: the real POLL_MS, unless
-// a qual about polling squeezes it.
+// a qual about polling squeezes it. tz is the time zone the browser
+// reports.
 function makeWorld() {
   const gas = makeGas();
   return { gas, net: { GET: 'ok', POST: 'ok', PULSE: 'ok' },
            hold: { GET: null, POST: null },
            calls: [], pulses: [], warnings: [], strays: [], preflights: 0,
-           tick: POLL_MS };
+           tick: POLL_MS, tz: 'America/New_York' };
 }
 const sheetRows = (world) => world.gas.__ss.sheets.guesses.cells.slice(1);
+// (a seeded guess comes from a browser in Vienna unless it says otherwise)
 const seed = (world, guesses) => guesses.forEach((g) => {
-  const res = JSON.parse(world.gas.doPost(
-    { postData: { contents: JSON.stringify(g) } }).body);
+  const res = JSON.parse(world.gas.doPost({ postData: { contents:
+    JSON.stringify(Object.assign({ dvtz: 'Europe/Vienna' }, g)) } }).body);
   ok(res.error === undefined, 'seeding ' + JSON.stringify(g) + ' works; got '
      + JSON.stringify(res));
 });
@@ -161,6 +163,7 @@ let browser;
 async function openPage(world, profile, viewport = DESKTOP) {
   const page = await profile.newPage();
   await page.setViewport(viewport);
+  await page.emulateTimezone(world.tz);
   page.on('pageerror', (err) => world.strays.push('page error: ' + err));
   page.on('console', (msg) => {
     if (/^warn/.test(msg.type())) world.warnings.push(msg.text());
@@ -1099,13 +1102,15 @@ const others = [
     // Expectata: while the save is in flight nothing is revealed and
     //   the lock, the name and the square are frozen. The page sent
     //   ONE request: a POST whose body is exactly her dvid, her
-    //   name and her two chances, as plain text (so no preflight).
+    //   name, her two chances and her browser's time zone, as plain
+    //   text (so no preflight).
     //   When the reply lands: the answer is revealed (seal on the AI's
     //   poem, bylines under both), the page says the guess is
     //   recorded, and the sheet has her row. The table lists all four
     //   by name, most accuracy points first, with a small dot for each
     //   of the other three.
     const world = makeWorld();
+    world.tz = 'Pacific/Auckland';
     seed(world, others);
     const page = await openPage(world, await profile());
     await until(page, () => gets(world).length === 1,
@@ -1128,8 +1133,10 @@ const others = [
          + JSON.stringify(flying.consent));
     same(posts(world).length, 1, 'exactly one POST');
     same(JSON.parse(posts(world)[0].body),
-         { dvid: mid.dvid, snym: 'Trixie', apai: 72, bpai: 38 },
-         'the POST carries the dvid, the snym and the two chances');
+         { dvid: mid.dvid, snym: 'Trixie', apai: 72, bpai: 38,
+           dvtz: 'Pacific/Auckland' },
+         'the POST carries the dvid, the snym, the two chances and the'
+           + ' time zone');
     ok(/^text\/plain/.test(posts(world)[0].type),
        'the POST is plain text, a "simple" request; got '
          + posts(world)[0].type);

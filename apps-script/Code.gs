@@ -12,6 +12,9 @@
 //         percent, that poem A is AI-generated
 //   bpai  B's probability of being AI, likewise
 //   tini  time-initial: when the server recorded the guess
+//   dvtz  device time zone: the IANA name the visitor's browser
+//         reports, such as America/Los_Angeles (dreev's word, for the
+//         one location clue the page collects)
 // apai and bpai run from 0 to 100 and are never 50 (the page makes
 // everyone lean).
 //
@@ -20,7 +23,7 @@
 
 const TAB = 'guesses';
 // The header row IS the schema: every row is read by position.
-const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini'];
+const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini', 'dvtz'];
 // How deep a newborn tab's grid is made. A guess needs a grid row to
 // land in, so this is how many rows the tab can hold before record()
 // refuses.
@@ -31,6 +34,12 @@ const DVID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // What Date.prototype.toISOString() returns
 const TINI_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+// The shape of an IANA time zone name, as browsers report them: UTC,
+// Europe/Vienna, America/Argentina/Buenos_Aires, Etc/GMT+5,
+// America/Port-au-Prince. (The shape, not the list: a name the list
+// doesn't hold still passes.)
+const DVTZ_RE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/;
+const DVTZ_MAX = 64;
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -46,12 +55,13 @@ function doPost(e) {
   return respond(function () {
     const req = JSON.parse(e.postData.contents);
     assert(req !== null && typeof req === 'object' && !Array.isArray(req)
-           && Object.keys(req).sort().join() === 'apai,bpai,dvid,snym',
+           && Object.keys(req).sort().join() === 'apai,bpai,dvid,dvtz,snym',
            'the request is not a JSON object with exactly the fields'
-           + ' dvid, snym, apai, bpai: '
+           + ' dvid, snym, apai, bpai, dvtz: '
            + JSON.stringify(req).slice(0, 80));
     const guess = { dvid: req.dvid, snym: req.snym, apai: req.apai,
-                    bpai: req.bpai, tini: new Date().toISOString() };
+                    bpai: req.bpai, tini: new Date().toISOString(),
+                    dvtz: req.dvtz };
     checkGuess(guess, 'the request');
     return withLock(function () { return record(guess); });
   });
@@ -94,6 +104,10 @@ function checkGuess(g, whose) {
   });
   assert(typeof g.tini === 'string' && TINI_RE.test(g.tini),
          whose + ': tini is not an ISO timestamp');
+  assert(typeof g.dvtz === 'string' && g.dvtz.length <= DVTZ_MAX
+         && DVTZ_RE.test(g.dvtz),
+         whose + ': dvtz is not a time zone name of at most ' + DVTZ_MAX
+         + ' characters');
 }
 
 // The guesses tab, built by whichever request first finds it missing:

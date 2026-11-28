@@ -53,9 +53,11 @@ const refused = (res, naming, label) => {
 
 // A dvid is a lowercase v4 uuid, as crypto.randomUUID() mints
 const uuid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
-const trixie = { dvid: uuid(1), snym: 'Trixie', apai: 72, bpai: 38 };
-const danny = { dvid: uuid(2), snym: 'Danny', apai: 10, bpai: 90 };
-const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini'];
+const trixie = { dvid: uuid(1), snym: 'Trixie', apai: 72, bpai: 38,
+                 dvtz: 'America/Los_Angeles' };
+const danny = { dvid: uuid(2), snym: 'Danny', apai: 10, bpai: 90,
+                dvtz: 'Europe/Vienna' };
+const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini', 'dvtz'];
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 {
@@ -73,7 +75,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
        'the first GET builds the "guesses" tab');
   const sh = gas.__ss.sheets.guesses;
   same(sh.cells, [HEAD], 'a new tab holds the header row and nothing else');
-  same(peek(gas, 'HEAD'), HEAD, 'the schema is dvid, snym, apai, bpai, tini');
+  same(peek(gas, 'HEAD'), HEAD,
+       'the schema is dvid, snym, apai, bpai, tini, dvtz');
   ok(sh.frozenRows === 1, 'a new tab\'s header row is frozen');
   ok(sh.weights[1] === 'bold', 'a new tab\'s header row is bold');
   ok(sh.maxRows === peek(gas, 'ROWS') && sh.maxRows === 10000,
@@ -137,13 +140,15 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
      + JSON.stringify(res));
   ok(res.guesses.length === 1, 'the reply lists one guess');
   const g = res.guesses[0];
-  same([g.dvid, g.snym, g.apai, g.bpai], [trixie.dvid, 'Trixie', 72, 38],
+  same([g.dvid, g.snym, g.apai, g.bpai, g.dvtz],
+       [trixie.dvid, 'Trixie', 72, 38, 'America/Los_Angeles'],
        'the reply carries the guess as sent');
   ok(ISO.test(g.tini) && t0 <= g.tini && g.tini <= t1,
      'the guess is stamped with the server\'s ISO time; got ' + g.tini);
   same(Object.keys(g), HEAD, 'a listed guess has exactly the schema\'s'
        + ' fields');
-  same(cells(gas), [HEAD, [trixie.dvid, 'Trixie', 72, 38, g.tini]],
+  same(cells(gas), [HEAD, [trixie.dvid, 'Trixie', 72, 38, g.tini,
+                           'America/Los_Angeles']],
        'row 2 holds the guess, chances as numbers');
   same(get(gas), res, 'GET afterwards lists the same guess');
 }
@@ -156,6 +161,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const gas = fresh();
   const first = post(gas, trixie);
   const second = post(gas, { dvid: trixie.dvid, snym: 'Trixie again',
+                             dvtz: 'Asia/Tokyo',
                              apai: 5, bpai: 95 });
   same(second, first, 'a second guess under the same dvid changes nothing');
   ok(cells(gas).length === 2, 'the sheet still holds one guess');
@@ -192,18 +198,21 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   // Expectata: each is recorded exactly as sent.
   const gas = fresh();
   const legal = [
-    { dvid: uuid(1), snym: 'x', apai: 0, bpai: 100 },
-    { dvid: uuid(2), snym: 'n'.repeat(40), apai: 49, bpai: 51 },
-    { dvid: uuid(3), snym: '  padded  ', apai: 100, bpai: 0 },
-    { dvid: uuid(4), snym: 'Ζωή 🐝', apai: 51, bpai: 49 },
+    { dvid: uuid(1), snym: 'x', apai: 0, bpai: 100, dvtz: 'UTC' },
+    { dvid: uuid(2), snym: 'n'.repeat(40), apai: 49, bpai: 51,
+      dvtz: 'America/Argentina/Buenos_Aires' },
+    { dvid: uuid(3), snym: '  padded  ', apai: 100, bpai: 0,
+      dvtz: 'Etc/GMT+5' },
+    { dvid: uuid(4), snym: 'Ζωή 🐝', apai: 51, bpai: 49,
+      dvtz: 'America/Port-au-Prince' },
   ];
   legal.forEach((g) => {
     const res = post(gas, g);
     ok(res.error === undefined, 'legal guess ' + JSON.stringify(g)
        + ' is recorded; got ' + JSON.stringify(res));
   });
-  same(get(gas).guesses.map((g) => [g.dvid, g.snym, g.apai, g.bpai]),
-       legal.map((g) => [g.dvid, g.snym, g.apai, g.bpai]),
+  same(get(gas).guesses.map((g) => [g.dvid, g.snym, g.apai, g.bpai, g.dvtz]),
+       legal.map((g) => [g.dvid, g.snym, g.apai, g.bpai, g.dvtz]),
        'legal extremes are listed exactly as sent');
   ok(peek(gas, 'SNYM_MAX') === 40, 'SNYM_MAX is 40');
 }
@@ -219,7 +228,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const before = JSON.stringify(cells(gas));
   const but = (changes) => Object.assign({}, danny, changes);
   const without = (f) => { const g = but({}); delete g[f]; return g; };
-  const shape = /exactly the fields dvid, snym, apai, bpai/;
+  const shape = /exactly the fields dvid, snym, apai, bpai, dvtz/;
   const bad = [
     ['null', 'null', shape],
     ['an array', '[]', shape],
@@ -230,6 +239,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
     ['no snym', without('snym'), shape],
     ['no apai', without('apai'), shape],
     ['no bpai', without('bpai'), shape],
+    ['no dvtz', without('dvtz'), shape],
     ['an extra field', but({ tini: '2026-11-27T00:00:00.000Z' }), shape],
     ['a non-string dvid', but({ dvid: 7 }), /\bdvid\b/],
     ['an uppercase dvid',
@@ -251,6 +261,12 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
     ['apai as a string', but({ apai: '72' }), /\bapai\b/],
     ['bpai as null', but({ bpai: null }), /\bbpai\b/],
     ['bpai as a boolean', but({ bpai: true }), /\bbpai\b/],
+    ['a non-string dvtz', but({ dvtz: 5 }), /\bdvtz\b/],
+    ['an empty dvtz', but({ dvtz: '' }), /\bdvtz\b/],
+    ['a dvtz that is no time zone', but({ dvtz: 'nowhere at all' }),
+     /\bdvtz\b/],
+    ['a dvtz that is a formula', but({ dvtz: '=1+1' }), /\bdvtz\b/],
+    ['an overlong dvtz', but({ dvtz: 'A/' + 'x'.repeat(63) }), /\bdvtz\b/],
   ];
   bad.forEach(([what, body, naming]) => {
     refused(post(gas, body), naming, 'a guess with ' + what
@@ -280,7 +296,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
                  '2026-11-28', "'t Hooft", "''", 'a,b', 'say "hi"',
                  '<img src=x onerror=alert(1)>', 'two\nlines', '\ttab'];
   names.forEach((name, i) => {
-    const res = post(gas, { dvid: uuid(i + 1), snym: name, apai: 60, bpai: 40 });
+    const res = post(gas, { dvid: uuid(i + 1), snym: name, apai: 60,
+                            bpai: 40, dvtz: 'UTC' });
     ok(res.error === undefined, 'name ' + JSON.stringify(name)
        + ' is recorded; got ' + JSON.stringify(res));
   });
@@ -289,9 +306,9 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   same(cells(gas).slice(1).map((r) => r[1]), names,
        'tricky names sit in the sheet as the exact characters sent');
   same(cells(gas).slice(1).map((r) => [typeof r[0], typeof r[2],
-                                       typeof r[3], typeof r[4]]),
-       names.map(() => ['string', 'number', 'number', 'string']),
-       'dvids and timestamps stay strings, chances stay numbers');
+                                       typeof r[3], typeof r[4], r[5]]),
+       names.map(() => ['string', 'number', 'number', 'string', 'UTC']),
+       'dvids, timestamps and time zones stay strings, chances stay numbers');
 }
 
 {
@@ -326,7 +343,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   ok(gas.__world.lock.held === false,
      'the lock is released after a refusal thrown while it was held');
   gas.__world.lock.held = true;  // another execution is mid-write
-  const res = post(gas, { dvid: uuid(3), snym: 'Gabe', apai: 20, bpai: 80 });
+  const res = post(gas, { dvid: uuid(3), snym: 'Gabe', apai: 20, bpai: 80,
+                          dvtz: 'Africa/Lagos' });
   ok(typeof res.error === 'string' && /Lock timeout/.test(res.error),
      'a busy lock refuses the save; got ' + JSON.stringify(res));
   ok(gas.__world.lock.held === true,
@@ -343,16 +361,18 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const tini = '2026-11-27T00:00:00.000Z';
   const sh = gas.__ss.sheets.guesses;
   for (let n = 1; n < sh.maxRows; n++) {
-    sh.cells.push([uuid(n), 'n' + n, 60, 40, tini]);
+    sh.cells.push([uuid(n), 'n' + n, 60, 40, tini, 'UTC']);
   }
   ok(sh.cells.length === sh.maxRows, 'the grid is full');
   const before = JSON.stringify(sh.cells);
-  refused(post(gas, { dvid: uuid(sh.maxRows), snym: 'late', apai: 60, bpai: 40 }),
+  refused(post(gas, { dvid: uuid(sh.maxRows), snym: 'late', apai: 60,
+                      bpai: 40, dvtz: 'UTC' }),
           /"guesses" tab is full \(10000 rows\).*add rows/,
           'a guess past the grid\'s last row is refused with marching'
             + ' orders');
   ok(JSON.stringify(sh.cells) === before, 'a full sheet is left untouched');
-  ok(post(gas, { dvid: uuid(1), snym: 'n1', apai: 60, bpai: 40 }).guesses.length
+  ok(post(gas, { dvid: uuid(1), snym: 'n1', apai: 60, bpai: 40,
+                 dvtz: 'UTC' }).guesses.length
      === sh.maxRows - 1, 'an earlier guesser still gets the list back');
 }
 
@@ -364,7 +384,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const gas = fresh();
   post(gas, trixie);
   cells(gas)[0][1] = 'who';
-  const drift = /schema drift.*\[dvid, who, apai, bpai, tini\].*\[dvid, snym, apai, bpai, tini\]/;
+  const drift = /schema drift.*\[dvid, who, apai, bpai, tini, dvtz\].*\[dvid, snym, apai, bpai, tini, dvtz\]/;
   refused(get(gas), drift, 'GET refuses a hand-edited header row');
   refused(post(gas, danny), drift, 'POST refuses a hand-edited header row');
   ok(cells(gas).length === 2, 'no guess is written under a drifted header');
@@ -379,15 +399,16 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const tini = '2026-11-27T00:00:00.000Z';
   const seeded = () => {
     const gas = fresh();
-    cells(gas).push([uuid(1), 'Trixie', 72, 38, tini], [uuid(2), 'Danny', 10, 90, tini],
-                    [uuid(3), 'Gabe', 20, 80, tini]);
+    cells(gas).push([uuid(1), 'Trixie', 72, 38, tini, 'UTC'],
+                    [uuid(2), 'Danny', 10, 90, tini, 'UTC'],
+                    [uuid(3), 'Gabe', 20, 80, tini, 'UTC']);
     return gas;
   };
   let gas = seeded();
   same(get(gas).guesses.map((g) => g.snym), ['Trixie', 'Danny', 'Gabe'],
        'well-formed hand-entered rows are listed');
   gas = seeded();
-  cells(gas)[2] = ['', '', '', '', ''];
+  cells(gas)[2] = ['', '', '', '', '', ''];
   refused(get(gas), /row 3 of the "guesses" tab/,
           'a blank row between guesses is refused by row number');
   gas = seeded();
@@ -399,6 +420,10 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   refused(get(gas), /row 2 of the "guesses" tab.*\bbpai\b/,
           'a hand-entered chance on the fence is refused');
   gas = seeded();
+  cells(gas)[2][5] = 'Mars/Olympus Mons';
+  refused(get(gas), /row 3 of the "guesses" tab.*\bdvtz\b/,
+          'a hand-typed time zone that is no time zone is refused');
+  gas = seeded();
   cells(gas)[3][0] = uuid(1);
   refused(get(gas), /share the dvid 00000000-0000-4000-8000-000000000001/,
           'two rows under one dvid are refused, naming it');
@@ -407,7 +432,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 }
 
 {
-  // Replicata: the operator keeps notes in column F, filled down well
+  // Replicata: the operator keeps notes in column G, filled down well
   //   past the last guess (to row 50). Then a new guess arrives.
   // Expectata: the notes are invisible to the API: GET lists only the
   //   real guesses, and the new guess lands in the row right under the
@@ -417,8 +442,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const sh = gas.__ss.sheets.guesses;
   for (let r = 0; r < 50; r++) {
     while (sh.cells.length <= r) sh.cells.push([]);
-    while (sh.cells[r].length < 6) sh.cells[r].push('');
-    sh.cells[r][5] = 'note ' + (r + 1);
+    while (sh.cells[r].length < 7) sh.cells[r].push('');
+    sh.cells[r][6] = 'note ' + (r + 1);
   }
   same(get(gas).guesses.map((g) => g.snym), ['Trixie'],
        'side-column notes below the guesses are not guesses');
@@ -427,7 +452,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
        'a guess is recorded beside the notes');
   same(sh.cells[2].slice(0, 2), [danny.dvid, 'Danny'],
        'the new guess lands in row 3, right under the last guess');
-  ok(sh.cells[2][5] === 'note 3' && sh.cells[49][5] === 'note 50',
+  ok(sh.cells[2][6] === 'note 3' && sh.cells[49][6] === 'note 50',
      'the notes are untouched');
 }
 

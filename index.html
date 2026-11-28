@@ -470,14 +470,19 @@ const pct=v=>Number.isInteger(v)&&v>=0&&v<=100;
 // (vocabulary defined in apps-script/Code.gs, most of it tauction's):
 // dvid = the device id below; snym = the name the visitor typed;
 // apai, bpai = poem A's / poem B's probability of being AI, in whole
-// percent; tini = when the server recorded it.
-const valid=x=>!!x&&typeof x.dvid==="string"&&typeof x.snym==="string"&&pct(x.apai)&&pct(x.bpai);
+// percent; tini = when the server recorded it; dvtz = the device's
+// time zone (DVTZ below).
+const valid=x=>!!x&&typeof x.dvid==="string"&&typeof x.snym==="string"&&pct(x.apai)&&pct(x.bpai)&&typeof x.dvtz==="string";
 const clamp=v=>Math.min(100,Math.max(0,Math.round(v)));
 // DVID: this device's (browser's) id, a uuid minted on the first visit
 // and kept in localStorage. A guess is recorded under it, first write
 // wins, so one browser gets one guess.
 const DVID=localStorage.getItem("tricksy-dvid")||crypto.randomUUID();
 localStorage.setItem("tricksy-dvid",DVID);
+// DVTZ: this device's time zone, as the browser reports it: an IANA name
+// such as America/Los_Angeles. It is recorded with the guess.
+const DVTZ=Intl.DateTimeFormat().resolvedOptions().timeZone;
+assert(typeof DVTZ==="string"&&DVTZ!=="","the browser reports no time zone");
 let rows=[],loaded=false,stalled=false,phase="ask",cur={apai:50,bpai:50},pending=null,dragging=false;
 const truth=()=>{const ai=KEY.ai;return{apai:ai==="A"?100:0,bpai:ai==="B"?100:0}};
 // accuracy: a guess's accuracy points, the number people are shown.
@@ -742,7 +747,7 @@ async function lockIn(){
   try{
     // (a plain string body keeps this a "simple" request: Apps Script
     // can't answer a CORS preflight)
-    adopt(await api({method:"POST",body:JSON.stringify({dvid:DVID,snym:$("snym").value,apai:g.apai,bpai:g.bpai})}));
+    adopt(await api({method:"POST",body:JSON.stringify({dvid:DVID,snym:$("snym").value,apai:g.apai,bpai:g.bpai,dvtz:DVTZ})}));
     assert(phase==="done","the API's reply lists no guess from this browser");
   }catch(err){fail(err)}
 }
