@@ -1,0 +1,12 @@
+{
+  "name": "tricksy",
+  "private": true,
+  "scripts": {
+    "quals": "node quals/gas-quals.js && node quals/page-quals.js",
+    "deploy": "node deploy.js"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.3.0",
+    "puppeteer-core": "^25.3.0"
+  }
+}

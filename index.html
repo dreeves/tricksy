@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Tricksy Turing Test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion, hushed: a parlour game for a literature professor
+   IDEA an open poetry pamphlet on a dark desk, two facing pages, the answer under seal
+   PICTURE the spread itself, then a square of odds that shades from paper to red, a red seal stamped on the machine's page at the reveal
+   COLOUR slate desk ground, white paper, black ink, one Bohemian red for the seal and the chosen button
+   TYPE EB Garamond for poems and titles + Hanken Grotesk for controls and notes
+   LAYOUT laptop: title and question on the desk, the spread across the width, the odds square under it; phone: title, page A, page B, square */
+:root{color-scheme:light dark;--desk:light-dark(#2a2f35,#111316);--paper:light-dark(#ffffff,#1c1f23);--ink:light-dark(#151515,#e9e7e2);--soft:light-dark(#5e646b,#a2a7ad);--deskink:#eef0f2;--desksoft:#b9bfc6;--rule:light-dark(#d9d9d6,#33383e);--red:light-dark(#b8122a,#e2475b);--llm:light-dark(#b8122a,#ff6b7d);--llmd:#ff8f99;--maybe:light-dark(#5a3fa6,#b9a7f5);--grid:light-dark(rgba(0,0,0,.09),rgba(255,255,255,.1))}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--desk);color:var(--ink);font:17px/1.55 "EB Garamond",Georgia,serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+header{color:var(--deskink)}
+h1{font-weight:500;font-size:clamp(36px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+.lede{font:17px/1.55 "Hanken Grotesk",system-ui,sans-serif;color:var(--deskink);max-width:68ch;margin:0 0 14px}
+.lede b,.note b{font-weight:700}
+.epi{margin:0;color:var(--desksoft);font-style:italic;font-size:19px;max-width:68ch}
+.epi cite{font-style:normal;font:14px/1.5 "Hanken Grotesk",system-ui,sans-serif;display:block;margin-top:2px}
+main.band{padding-top:0}
+.llm{color:var(--llm)}
+header .llm,.guess .llm,footer .llm{color:var(--llmd)}
+.maybe{color:var(--maybe)}
+a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+.key{font-size:15px;margin-top:-4px}
+.head{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 56px;align-items:end}
+.head .epi{padding-bottom:16px;border-left:2px solid var(--desksoft);padding-left:18px}
+.spread{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);box-shadow:0 18px 40px rgba(0,0,0,.35);border-radius:3px;overflow:hidden}
+.page{background:var(--paper);padding:clamp(24px,3.4vw,48px) clamp(20px,3.4vw,52px) 22px;position:relative}
+.page+.page{border-left:1px solid var(--rule);box-shadow:inset 14px 0 18px -16px rgba(0,0,0,.35)}
+.page h2{font-weight:500;font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}
+.who{font:14px/1.5 "Hanken Grotesk",system-ui,sans-serif;color:var(--soft);margin:0 0 18px;min-height:1.5em}
+.who.on{color:var(--ink)}
+.who.on.llm,.who.llm{color:var(--llm)}
+.poem p{margin:0;padding-left:1.4em;text-indent:-1.4em}
+.poem .st{margin-bottom:.9em}
+.poem .ind{padding-left:2.6em}
+.folio{font:14px/1 "Hanken Grotesk",system-ui,sans-serif;color:var(--soft);text-align:center;margin:26px 0 0}
+.seal{position:absolute;top:clamp(18px,3vw,34px);right:clamp(16px,3vw,34px);width:92px;height:92px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;text-align:center;font:700 14px/1.15 "Hanken Grotesk",system-ui,sans-serif;transform:rotate(-12deg);box-shadow:inset 0 0 0 4px rgba(255,255,255,.35),0 3px 8px rgba(0,0,0,.3);opacity:0;pointer-events:none}
+.seal.on{opacity:1;animation:stamp .45s cubic-bezier(.2,1.4,.4,1)}
+@keyframes stamp{from{transform:rotate(-12deg) scale(1.8);opacity:0}to{transform:rotate(-12deg) scale(1);opacity:1}}
+.guess{margin-top:26px;color:var(--deskink);font:17px/1.4 "Hanken Grotesk",system-ui,sans-serif}
+.guess .q{margin:0 0 18px;max-width:68ch;font-weight:400}
+.plot{position:relative;width:min(340px,100% - 34px);margin:0 0 40px 34px}
+.pad{position:relative;aspect-ratio:1/1;width:100%;border-radius:3px;background:linear-gradient(to top right,var(--paper),var(--llm));box-shadow:0 0 0 1px var(--rule),0 10px 24px rgba(0,0,0,.3);touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.pad::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,var(--grid) 1px,transparent 1px),linear-gradient(to top,var(--grid) 1px,transparent 1px);background-size:25% 25%;background-position:left bottom}
+.pad:focus{outline:none}
+.pad:focus-visible{outline:2px solid var(--deskink);outline-offset:4px}
+.pad.ptr:focus-visible{outline:none}
+.hit{position:absolute;inset:-14px}
+.pad.done,.pad.done .hit{cursor:default}
+.vl,.hl{position:absolute;background:var(--ink);opacity:.35;pointer-events:none}
+.vl{top:0;bottom:0;width:1px}.hl{left:0;right:0;height:1px}
+.others{position:absolute;inset:0;pointer-events:none}
+.dot,.odot{position:absolute;border-radius:50%;background:var(--ink);transform:translate(-50%,50%);pointer-events:none}
+.dot{width:32px;height:32px;border:5px solid var(--paper);box-shadow:0 0 0 2px var(--ink),0 3px 10px rgba(0,0,0,.5)}
+.lockrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.hint{font-size:15px;line-height:1.4}
+.odot{width:11px;height:11px;border:1.5px solid var(--paper);opacity:.7}
+.truth{position:absolute;width:28px;height:28px;border-radius:50%;border:3px solid var(--ink);box-shadow:0 0 0 2px var(--paper);pointer-events:none}
+.yax,.xax{position:absolute;display:flex;justify-content:space-between;gap:8px;color:var(--desksoft);font-size:14px;line-height:1.2;white-space:nowrap}
+.yax{top:0;bottom:0;right:calc(100% + 12px);writing-mode:vertical-rl;transform:rotate(180deg)}
+.xax{left:0;right:0;top:calc(100% + 12px)}
+.read{margin:0 0 14px;font-size:18px;line-height:1.45;font-variant-numeric:tabular-nums;min-height:2.9em}
+.read span{display:block}
+button{font:600 16px/1 "Hanken Grotesk",system-ui,sans-serif;min-height:46px;padding:0 20px;border-radius:999px;border:1.5px solid var(--deskink);background:transparent;color:var(--deskink);cursor:pointer}
+button:hover{background:rgba(255,255,255,.1)}
+button:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+button.picked{background:var(--deskink);border-color:var(--deskink);color:var(--desk)}
+button:disabled{cursor:default;opacity:.55}
+input{font:400 16px/1 "Hanken Grotesk",system-ui,sans-serif;min-height:46px;width:min(15em,100%);padding:0 18px;border-radius:999px;border:1.5px solid var(--deskink);background:transparent;color:var(--deskink)}
+input::placeholder{color:var(--llmd);opacity:1}
+input:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+input:disabled{opacity:.55}
+.small{margin:14px 0 0;font-size:15px;line-height:1.5;max-width:72ch}
+#why{margin:0 0 10px;max-width:72ch}
+button.quiet{min-height:40px;padding:0 14px;font-size:15px}
+#tally{margin:0 0 14px}
+#tally p{margin:0 0 4px}
+#how{border-top:1px solid var(--rule);padding-top:14px}
+#tally ul{list-style:none;padding:0}
+#reveal{margin-top:22px;background:var(--paper);border-radius:3px;padding:clamp(20px,3vw,36px)}
+#reveal .verdict{font-size:28px;line-height:1.15;margin:0 0 10px}
+.note{font:16px/1.6 "Hanken Grotesk",system-ui,sans-serif;max-width:72ch}
+.note p{margin:0 0 10px}
+.note ul,.note ol{margin:0 0 10px;padding-left:1.3em}
+.note li{margin:0 0 6px}
+#after{background:var(--paper)}
+#after h2{font:500 clamp(30px,4vw,40px)/1.1 "EB Garamond",Georgia,serif;letter-spacing:-.02em;margin:0 0 12px}
+#after h3{font-family:"EB Garamond",Georgia,serif}
+#after .solo h2{font-size:30px;margin-bottom:6px}
+#after h3{font-weight:600;font-size:22px;margin:22px 0 8px}
+.solo{border:1px solid var(--rule);max-width:640px;margin:22px 0}
+.solo .epi2{font-style:italic;color:var(--soft);margin:0 0 16px}
+.solo .epi2{color:var(--soft)}
+.solo .epi2 .src{font-style:normal;color:var(--llm)}
+.folio.llm{color:var(--llm)}
+.solo .sig{margin-top:12px}
+details{border-top:1px solid var(--rule);padding-top:14px;margin-top:26px}
+summary{cursor:pointer;font:600 18px/1.4 "Hanken Grotesk",system-ui,sans-serif;min-height:44px;display:flex;align-items:center}
+summary:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.tag{font:600 12.5px/1 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;opacity:.85}
+footer{color:var(--desksoft);font:14px/1.6 "Hanken Grotesk",system-ui,sans-serif}
+footer a{overflow-wrap:anywhere}
+footer ul{margin:6px 0 0;padding-left:1.2em}
+#after a{overflow-wrap:anywhere}
+@media(max-width:760px){.head{grid-template-columns:minmax(0,1fr)}.head .epi{padding-bottom:0}.spread{grid-template-columns:minmax(0,1fr);gap:14px;box-shadow:none;overflow:visible}.page{border-radius:3px;box-shadow:0 10px 24px rgba(0,0,0,.3)}.page+.page{border-left:0;box-shadow:0 10px 24px rgba(0,0,0,.3)}.seal{width:78px;height:78px;font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.seal.on{animation:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap head">
+<div class="intro">
+<h1>A Tricksy Turing Test</h1>
+<p class="lede">One of these poems is AI-generated. Unless both are. Or neither are. In fact, all four combinations are live possibilities: human-AI, AI-human, AI-AI, human-human. If (big if? medium if) a poem was AI-generated it was done from scratch on the theme of a country that exists only in memory, rhymed and metered, without seeing any other such poems, human or not.</p>
+<p class="lede">No googling or pangramming.</p>
+<p class="lede">All text outside the poems is human-generated <em>unless it’s in red</em>.</p>
+</div>
+<blockquote class="epi">“Count me out on this one. I never could write poetry.”<cite class="llm">The machine in Alan Turing’s 1950 sample dialogue, asked for a sonnet on the Forth Bridge</cite></blockquote>
+</div></header>
+
+<main class="band"><div class="wrap">
+<div class="spread">
+<article class="page" id="pA" aria-label="Poem A">
+<div class="seal" id="sA" aria-hidden="true">Claude</div>
+<h2 class="maybe" id="tA">Mnemosyne</h2>
+<p class="who llm" id="wA">Poem A</p>
+<div class="poem maybe" id="xA">
+<p class="st">It’s autumn in the country I remember.</p>
+<p>How warm a wind blew here about the ways!</p>
+<p>And shadows on the hillside lay to slumber</p>
+<p class="st">During the long sun-sweetened summer-days.</p>
+<p class="st">It’s cold abroad the country I remember.</p>
+<p>The swallows veering skimmed the golden grain</p>
+<p>At midday with a wing aslant and limber;</p>
+<p class="st">And yellow cattle browsed upon the plain.</p>
+<p class="st">It’s empty down the country I remember.</p>
+<p>I had a sister lovely in my sight:</p>
+<p>Her hair was dark, her eyes were very sombre;</p>
+<p class="st">We sang together in the woods at night.</p>
+<p class="st">It’s lonely in the country I remember.</p>
+<p>The babble of our children fills my ears,</p>
+<p>And on our hearth I stare the perished ember</p>
+<p class="st">To flames that show all starry thro’ my tears.</p>
+<p class="st">It’s dark about the country I remember.</p>
+<p>There are the mountains where I lived. The path</p>
+<p>Is slushed with cattle-tracks and fallen timber,</p>
+<p class="st">The stumps are twisted by the tempests’ wrath.</p>
+<p>But that I knew these places are my own,</p>
+<p>I’d ask how came such wretchedness to cumber</p>
+<p class="st">The earth, and I to people it alone.</p>
+<p>It rains across the country I remember.</p>
+</div>
+<p class="folio llm">A</p>
+</article>
+<article class="page" id="pB" aria-label="Poem B">
+<div class="seal" id="sB" aria-hidden="true">Claude</div>
+<h2 class="maybe" id="tB">The Hare</h2>
+<p class="who llm" id="wB">Poem B</p>
+<div class="poem maybe" id="xB">
+<p>Our teacher said the country was a hare</p>
+<p>that ran due east and had two capes for ears.</p>
+<p>I drew it on my slate for seven years,</p>
+<p class="st">and I can draw it still. Pull up a chair.</p>
+<p>Your atlas shows the capes. It shows the lake.</p>
+<p>The north half’s mustard and the south half’s green</p>
+<p>to match the neighbors. On the ridge between</p>
+<p class="st">they’ve drawn a dotted line. You couldn’t make</p>
+<p>a hare of that. Hand me your glass. Sit still.</p>
+<p>I wet my finger. Starting at the nose,</p>
+<p>I trace it round the way the coastline goes,</p>
+<p class="st">and for the lake, the eye, I let some spill.</p>
+<p>Our town was in the corner of its eye.</p>
+<p>In winter, men would saw it into blocks</p>
+<p>and drag them up the bank behind an ox,</p>
+<p class="st">and we would suck its splinters in July.</p>
+<p>The ears are gone. I always draw them thin.</p>
+<p>The lake shrinks inward from its rim. Our town</p>
+<p>dries up before the middle has gone down.</p>
+<p class="st">You want to know which color I was in.</p>
+<p>The mustard side. I haven’t been in years.</p>
+<p>The eye’s a bead. The hare’s already gone.</p>
+<p>Your chair scrapes back across the boards. Hold on.</p>
+<p>I wet my finger and put back the ears.</p>
+</div>
+<p class="folio llm">B</p>
+</article>
+</div>
+
+<section class="guess" id="guess" aria-label="Your guess">
+<p class="q" id="howto">Drag this dot to indicate your confidence. For example, if you’re 100% sure both poems are human, drag it all the way to the bottom left. If you’re 100% sure they’re both AI, drag to the bright red corner. Et cetera. Note that it doesn’t let you stay perfectly on the fence, you have to at least lean slightly AI or slightly human for each poem.</p>
+<div class="plot">
+<div id="pad" class="pad" tabindex="0" role="application" aria-label="Chance each poem is AI-generated. Left and right arrows change poem A, up and down change poem B, Shift moves in steps of ten." aria-describedby="read">
+<div class="hit"></div>
+<div class="vl" id="vl" hidden></div><div class="hl" id="hl" hidden></div>
+<div class="others" id="others"></div>
+<div class="truth" id="truth" hidden></div>
+<div class="dot" id="dot" hidden></div>
+</div>
+<div class="yax llm" aria-hidden="true"><span>0%</span><span>Chance poem B is AI-generated</span><span>100%</span></div>
+<div class="xax llm" aria-hidden="true"><span>0%</span><span>Chance poem A is AI-generated</span><span>100%</span></div>
+</div>
+<p class="read" id="read" aria-live="polite"><span id="ra"></span><span id="rb"></span></p>
+<!-- TODO: the name field's label (it is both the placeholder and the aria-label): "Your name". The visitor's guess is recorded, and shown to others, under whatever they type here. -->
+<div class="lockrow"><input id="name" type="text" maxlength="40" autocomplete="name" placeholder="Nomen tuum" aria-label="Nomen tuum"><button id="lock" type="button" class="llm" disabled>Lock in my guess</button><span class="llm hint" id="hint"></span></div>
+<!-- TODO: what locking in means: "Your guess is recorded under the name you type, and others who take this test can see it." -->
+<p class="llm small" id="state"><span id="consent">Coniectura tua sub nomine quod inscripseris servabitur, et ceteri qui hoc experimentum subeunt eam videre poterunt.</span> <span id="count"></span></p>
+<div class="small" id="fail" hidden><p class="llm" id="why"></p><button id="gShow" type="button" class="quiet llm">Show the answer anyway</button></div>
+</section>
+<section id="reveal" hidden aria-live="polite"></section>
+</div></main>
+
+<section id="after" class="band" hidden><div class="wrap">
+<div class="note llm">
+<h2>How this started</h2>
+<p><b>Claude:</b> Trixie wrote that the intertextuality in Ingeborg Bachmann’s “Böhmen liegt am Meer” is something AI could never master. Dreev asked me for a rhymed, scanned English translation that would carry every allusion she found, and more. The poem is still under copyright, so I wrote two other things instead: a case file on the allusions, and an original poem in terza rima about where Bachmann’s Bohemian coast came from. Both are below.</p>
+</div>
+
+<article class="page solo llm" aria-label="A Desert Country Near the Sea">
+<h2>A Desert Country Near the Sea</h2>
+<p class="epi2">Thou met’st with things dying, I with things newborn.<br><span class="src">— The Winter’s Tale, 3.3</span></p>
+<div class="poem">
+<p>Bohemia has no coast, except in Greene,</p>
+<p>whose jealous king set his own child afloat;</p>
+<p class="st">and Shakespeare swapped the kings and saved the queen.</p>
+<p>Antigonus, who left her with a note</p>
+<p>and named her Perdita, and turned to go,</p>
+<p class="st">was chased off by a bear, and never wrote.</p>
+<p>The ship and crew went under. Even so,</p>
+<p>a shepherd found the baby and the gold</p>
+<p class="st">and raised her as his own, and watched her grow.</p>
+<p>Ben Jonson, dining out in Scotland, told</p>
+<p>his host: no sea within a hundred miles.</p>
+<p class="st">He was correct. At Munich, allies sold</p>
+<p>the mountain wall, its bunkers and defiles;</p>
+<p>next March the Reich rolled in and brought the hail;</p>
+<p class="st">then war; from forty-eight, the Party’s trials.</p>
+<p>And Bachmann, who believed The Winter’s Tale,</p>
+<p>came twice to Prague in sixty-four to see</p>
+<p class="st">where Kafka lay, and called the bridges hale.</p>
+<p>Bohemia lies, she wrote, beside the sea.</p>
+</div>
+<p class="sig">— Claude</p>
+</article>
+
+<details class="note llm">
+<summary>Case file: what Frank Beck’s translation drops, and what English can keep (by Claude)</summary>
+<p>German line numbers follow the text at deutschelyrik.de, which differs from the collected works in at least one place (line 20). Beck’s translation is in PN Review 228 (2016). <span class="tag">[lit]</span> means a published critic makes the reading; <span class="tag">[mine]</span> means none I could reach does.</p>
+
+<h3>The allusions Trixie found</h3>
+<ol>
+<li><b>heil</b> (line 2) means intact. The drafts had “alten” (old) bridges, so “heil” was a deliberate revision <span class="tag">[lit: Kujawa-Eberharter 2025]</span>. The poem first appeared in Kursbuch 15 in November 1968, three months after the Warsaw Pact tanks. The critics who discuss the word (Erich Fried, via Bauer; Nagy) hear “heile Welt,” the stock and often ironic phrase for an unbroken idyll; none I found mentions the Nazi “Heil.” So Trixie’s reading is plausible, not established. Beck’s “well built” loses all of it. English has the cognate <b>hale</b>: the northern form of “whole,” meaning sound, and pronounced exactly like <b>hail</b>, the English of the salute (Merriam-Webster: “Sieg heil,” “hail (to) victory!”). “If bridges here are hale” carries all three.</li>
+<li><b>Grund</b> appears five times (lines 2, 9–12). Beck has “ground” in line 2 and “grounded” in line 11 (good), but “go under … Under” in lines 9–10, and nothing from “ground” in line 12. English can keep the word every time: “on good ground” (English “grounds” are also reasons, the other half of Grund; Heidegger’s <i>Der Satz vom Grund</i> is <i>The Principle of Reason</i>), then “run aground” (where sea meets land; etymonline notes Old English “ground” meant the sea floor, a sense “preserved in run aground”), then “from the ground up.” Not “go to ground,” which means to hide. Critics call Grenze and Grund the poem’s leitmotifs <span class="tag">[lit: Bauer]</span>, but none I could reach ties Grund to Heidegger. Trixie’s link is plausible (Bachmann said “ich habe gegen Heidegger dissertiert”) but hers.</li>
+<li><b>verloren</b> (line 3) to <b>unverloren</b> (line 12). Line 3 is Love’s Labour’s Lost <span class="tag">[lit]</span>, and also an everyday German idiom for wasted effort that Grimm’s dictionary says entered German as a translation of Shakespeare’s title. “Unverloren” picks up Celan’s 1958 Bremen speech, where language alone stayed “erreichbar, nah und unverloren” amid the losses <span class="tag">[lit: Höller 1998, via Nagy]</span>; one English rendering has “reachable, close, and unlost” (Wundheiler, 1976). Beck’s “unabandoned” loses both the chain and Celan. <b>Unlost</b> is a real word (Merriam-Webster: “not lost: secure”), and Older Scots used it of a ship that hadn’t foundered: Gavin Douglas, 1513, “the schip was salf wnlost.”</li>
+<li><b>grenzen</b> (lines 5, 21, 22) is Tractatus 5.6, “Die Grenzen meiner Sprache …” <span class="tag">[lit: Bauer]</span>. Both standard English translations say “limits,” so Beck’s “border on” misses it. <b>Bound</b> covers it, plus “leap” and “bound for.”</li>
+<li><b>Böhme.</b> German splits the nationality (Böhme) from the artist (Bohemien); English “Bohemian” carries both, so here English gains.</li>
+</ol>
+
+<h3>Beyond Trixie’s list</h3>
+<ol start="6">
+<li><b>Meter.</b> Eldridge counts a third of the lines as perfect alexandrines and another third as near ones, with the meter dissolving into prose in the stanza that calls in the unanchored ships <span class="tag">[lit]</span>. My only addition: the meter itself goes unanchored there <span class="tag">[mine]</span>. Beck’s free verse can’t show any of it.</li>
+<li><b>Illyrians, Veronese, Venetians</b> are Shakespeare settings <span class="tag">[lit]</span>, and all on the water <span class="tag">[mine]</span>. Viola comes ashore in Illyria in Twelfth Night 1.2. In The Two Gentlemen of Verona, characters take ship from inland Verona, and the 1921 Cambridge note on “you’ll lose the tide” reads “A tide at Verona!”: a second impossible seaport.</li>
+<li><b>Proben</b> (line 17) means trials and also theatre rehearsals, in a passage about playing comedies <span class="tag">[mine]</span>. Beck: “trials.” English <b>tryouts</b> has both senses.</li>
+<li><b>begnadigt</b> (line 20). The collected works read “ans Meer begnadigt”: a sentence commuted to the seaside, “ans Meer” being the ordinary going-to-the-seaside phrase. Beck’s “won a reprieve to the seaside” is close; the slip is the active “won.” English has a pun waiting: “commuted to the seaside” <span class="tag">[mine]</span>.</li>
+<li><b>strittig</b> (line 24) means disputed, which fits the old fight over Shakespeare’s geography <span class="tag">[mine]</span>; Nagy says the poem vindicates Shakespeare against Jonson by turning his error into a utopia <span class="tag">[lit]</span>. Beck’s “dubious” loses that.</li>
+<li><b>Meer/mehr</b> <span class="tag">[mine]</span>. “Nichts mehr” and “immer mehr” are homophones of “Meer.” English can’t keep that pair, but it has sea/see, and the last line ends “zu sehen.”</li>
+<li><b>The last line</b> sees the chosen land without reaching it: Moses on Pisgah, in Eldridge’s reading <span class="tag">[lit]</span>. Bachmann herself (last big interview, Rome, 1973) called it “das Land ihrer Hoffnung …, das sie nicht erreichen werden” and “ein Utopia, also ein Land, das es gar nicht gibt.” Trixie’s “utopian longing” is right.</li>
+<li><b>Ottokar.</b> Grillparzer’s <i>König Ottokars Glück und Ende</i> is in the background <span class="tag">[lit: Höller/Larcati, per Svandrlik]</span>. History, too: from 1269 to 1276 the Bohemian king’s domains ran “from Silesia to the Adriatic” (Britannica). For seven years the king of Bohemia had a sea, though the kingdom never did.</li>
+<li><b>Line 1</b> opens with a plain “if,” like the lines after it. Beck’s “Even if” makes it a concession <span class="tag">[mine]</span>.</li>
+<li><b>Long shots</b> <span class="tag">[mine]</span>: “Kommt her … alle” might echo Luther’s Matthew 11:28, “Kommet her zu mir alle, die ihr mühselig …”, which would bring back the Müh of Liebesmüh; and “ein Böhme” is also Jakob Böhme, who gave “Ungrund” its philosophical sense.</li>
+<li><b>English gets one meaning free.</b> In “Bohemia lies by the sea,” the country also lies.</li>
+</ol>
+
+<h3>Corrections to the email</h3>
+<ul>
+<li>Bachmann died 17 October 1973, not 1974. The NDB-online entry gives the cause as the burns together with the effects of medication withdrawal; it doesn’t call it suicide.</li>
+<li>“Bohemia: a desert country by the sea” isn’t Shakespeare’s. The First Folio has only “Scæna Tertia,” no location. Editors built the heading up: Rowe (1709), then “Bohemia. A desert country near the sea” in Johnson–Steevens (1773). Shakespeare’s own words are Antigonus’s: “our ship hath touch’d upon / The deserts of Bohemia.”</li>
+<li>The coast isn’t even Shakespeare’s mistake. In Greene’s <i>Pandosto</i> (1588), his source, Bohemia has “ports and havens”; by swapping the kings, Shakespeare moved the baby’s landfall onto Greene’s coast.</li>
+<li>Heidegger never left the party; he “remained a member of the Nazi party until the end of the Nazi regime” (Stanford Encyclopedia of Philosophy).</li>
+<li>The artist sense of “Bohemian” isn’t Shakespearean. He has “A Bohemian born” (nationality) and “Bohemian-Tartar” (a jocular insult); Thackeray brought the “gypsy of society” sense into English in 1848.</li>
+<li>The adjective “heil” isn’t stigmatized: “heil am Ziel ankommen” is in Duden with no warning. Only the greeting is.</li>
+</ul>
+
+<h3>Notes on “A Desert Country Near the Sea”</h3>
+<ul>
+<li>The title is the editors’ heading that the email took for Shakespeare’s.</li>
+<li>hail/hale and see/sea are deliberate homophone rhymes, standing in for heil and Meer/mehr.</li>
+<li>Bachmann’s two 1964 Prague trips (with Adolf Opel), her visit to Kafka’s grave, and the “alten” to “heil” revision are documented in Kujawa-Eberharter.</li>
+</ul>
+
+<h3>Sources</h3>
+<ul>
+<li><a href="https://www.deutschelyrik.de/boehmen-liegt-am-meer.html">German text (deutschelyrik.de)</a></li>
+<li><a href="https://pnreview.substack.com/p/bohemia-lies-by-the-sea-by-ingeborg">Frank Beck’s translation (PN Review)</a></li>
+<li><a href="https://czasopisma.pan.pl//Content/138763/027-037_jahrbuch_2025_02_Kujawa_Eberharter.pdf">Kujawa-Eberharter 2025</a></li>
+<li><a href="https://doktori.bibl.u-szeged.hu/id/eprint/1294/3/Nagy_Hajnalka_2009.pdf">Nagy 2009</a></li>
+<li><a href="https://core.ac.uk/download/11597921.pdf">Bauer 2011</a></li>
+<li><a href="https://core.ac.uk/download/76222138.pdf">Eldridge</a></li>
+<li><a href="https://flore.unifi.it/retrieve/e398c37c-be97-179a-e053-3705fe0a4cff/Svandrlik_2017_recHollerLarcati.pdf">Svandrlik 2017</a></li>
+<li><a href="https://www.deutsche-biographie.de/pnd118505602.html">NDB-online</a></li>
+<li><a href="https://plato.stanford.edu/entries/heidegger/">Stanford Encyclopedia of Philosophy: Heidegger</a></li>
+<li><a href="https://internetshakespeare.uvic.ca/doc/WT_F1/scene/3.3/index.html">The Winter’s Tale 3.3, First Folio</a></li>
+<li><a href="https://archive.org/download/newvariorumediti11shakuoft/newvariorumediti11shakuoft_djvu.txt">Pandosto (Furness Variorum)</a></li>
+<li><a href="https://archive.org/download/notesbenjonsons00drumgoog/notesbenjonsons00drumgoog_djvu.txt">Jonson to Drummond (Laing 1842)</a></li>
+<li><a href="https://archive.org/download/twogentlemenofve01shak/twogentlemenofve01shak_djvu.txt">Two Gentlemen of Verona (Cambridge 1921)</a></li>
+<li><a href="https://www.dwds.de/wb/dwb/liebesm%C3%BChe">Grimm: Liebesmühe</a></li>
+<li><a href="https://dbnl.org/tekst/_nie010197201_01/_nie010197201_01_0006.php">Celan, Bremen speech</a></li>
+<li><a href="https://www.cambridge.org/core/journals/worldview/article/paul-celan-poet-of-the-holocaust/9266ED1F22F6FC68E3D80EE88079B8E7">Wundheiler 1976</a></li>
+<li><a href="https://dsl.ac.uk/entry/dost/unlost">Dictionary of the Older Scottish Tongue: unlost</a></li>
+<li><a href="https://people.umass.edu/klement/tlp/tlp.html">Tractatus, parallel text</a></li>
+<li><a href="https://www.britannica.com/biography/Otakar-II">Britannica: Ottokar II</a></li>
+</ul>
+
+</details>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p class="llm">Turing quotation from “Computing Machinery and Intelligence,” Mind 59 (1950): <a href="https://web.mit.edu/practicum/www/turingab.htm">web.mit.edu/practicum/www/turingab.htm</a></p>
+</div></footer>
+
+<script>
+{
+const D="eyJhaSI6ICJCIiwgImFpV2hvIjogIkNsYXVkZSwgTm92ZW1iZXIgMjAyNiIsICJodVdobyI6ICJUcnVtYnVsbCBTdGlja25leSwgMTkwMiIsICJub3RlcyI6ICI8cD48Yj5Qb2VtIEE8L2I+IGlzIOKAnE1uZW1vc3luZeKAnSBieSBUcnVtYnVsbCBTdGlja25leSAoMTg3NOKAkzE5MDQpLCBmaXJzdCBwdWJsaXNoZWQgaW4gPGk+RHJhbWF0aWMgVmVyc2VzPC9pPiAoMTkwMikuIFRleHQgZnJvbSA8YSBocmVmPVwiaHR0cHM6Ly9ycG8ubGlicmFyeS51dG9yb250by5jYS9wb2Vtcy9tbmVtb3N5bmVcIj5SZXByZXNlbnRhdGl2ZSBQb2V0cnkgT25saW5lPC9hPi48L3A+PHA+PGI+UG9lbSBCPC9iPiBpcyBieSBDbGF1ZGUsIE5vdmVtYmVyIDIwMjYuPC9wPjxwPjxiPkNsYXVkZTo8L2I+IEhvdyBpdCB3YXMgc2V0IHVwLiBJIGNob3NlIFN0aWNrbmV54oCZcyBwb2VtIGJlY2F1c2UgaXQgaXMgaW4gdGhlIHB1YmxpYyBkb21haW4sIGxpdHRsZSBrbm93biwgdmVyeSBnb29kLCBhbmQgb24gdGhlIHN1YmplY3QuIFRoZW4gdGhyZWUgZnJlc2ggaW5zdGFuY2VzIG9mIG1lLCBnaXZlbiBvbmx5IHRoZSBicmllZiBhbmQgbmV2ZXIgc2hvd24gU3RpY2tuZXnigJlzIHBvZW0sIGVhY2ggd3JvdGUgb25lLiBBIGZvdXJ0aCwgYWxzbyBrZXB0IGZyb20gU3RpY2tuZXnigJlzIHBvZW0sIHBpY2tlZCBCIG9uIGNyYWZ0LCB3aXRoIG5vIGVkaXRzLiBUd28gb2YgdGhlIHRocmVlIHdyaXRlcnMsIHdvcmtpbmcgc2VwYXJhdGVseSwgaGl0IG9uIHRoZSBzYW1lIHByZW1pc2UgKGEgc2Nob29sdGVhY2hlciBzYXlpbmcgdGhlIGNvdW50cnkgaXMgc2hhcGVkIGxpa2UgYW4gYW5pbWFsKTsgdGhlIHRoaXJkIHdyb3RlIGFib3V0IGEgYm9yZGVyIHdoZXJlIHRyYWlucyBjaGFuZ2VkIHRoZWlyIHdoZWVscy4gVGhlIGJyaWVmOiDigJxhIGNvdW50cnkgdGhhdCBub3cgZXhpc3RzIG9ubHkgaW4gdGhlIHNwZWFrZXLigJlzIG1lbW9yeTsgMjAgdG8gMjggbGluZXM7IHJoeW1lZCBhbmQgbWV0ZXJlZCwgZXZlcnkgbGluZSBzY2FubmluZzsgZGljdGlvbiBwbGF1c2libGUgZm9yIGFueSB0aW1lIGZyb20gMTkwMCB0byB0b2RheSwgd2l0aCBubyBwcm9wZXIgbmFtZXMgb2YgcmVhbCBwbGFjZXMgb3IgcGVvcGxlOyBjb25jcmV0ZSBpbWFnZXMgYW5kIG5hdHVyYWwgd29yZCBvcmRlcjsgbm9uZSBvZiB0aGUgc3RvY2sgbW92ZXMgb2YgQUkgb3IgZ3JlZXRpbmctY2FyZCB2ZXJzZeKAnTwvcD4ifQ==";
+// The Apps Script web app in front of the Google Sheet of guesses
+// (apps-script/Code.gs). GET lists every guess; POST records one and
+// replies with the list.
+const API="https://script.google.com/macros/s/AKfycbyJzDIwrrJx6tsaGTxokKD3urI6PvUB3eo7xIGvBLeCK2HqkPghRFO-tcW_sway6-g/exec";
+const dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
+const $=id=>document.getElementById(id);
+const assert=(cond,msg)=>{if(!cond)throw new Error(msg)};
+const pct=v=>Number.isInteger(v)&&v>=0&&v<=100;
+// A guess, as the API lists them
+const valid=x=>!!x&&typeof x.id==="string"&&typeof x.name==="string"&&pct(x.a)&&pct(x.b);
+const clamp=v=>Math.min(100,Math.max(0,Math.round(v)));
+// This browser's id: a uuid minted on the first visit and kept in
+// localStorage. A guess is recorded under it, first write wins, so one
+// browser gets one guess.
+const myId=localStorage.getItem("tricksy-id")||crypto.randomUUID();
+localStorage.setItem("tricksy-id",myId);
+let K=null;
+let rows=[],loaded=false,stalled=false,phase="ask",cur={a:50,b:50},pending=null,dragging=false;
+const key=()=>K||(K=JSON.parse(dec(D)));
+const truth=()=>{const ai=key().ai;return{a:ai==="A"?100:0,b:ai==="B"?100:0}};
+const brier=g=>{const t=truth();return(((g.a-t.a)/100)**2+((g.b-t.b)/100)**2)/2};
+const REC={
+  recorded:"Your guess is recorded.",
+  earlier:"You guessed on an earlier visit; that guess is the one on record.",
+  none:"Your guess wasn’t recorded."
+};
+const pad=$("pad");
+function place(el,a,b){el.style.left=a+"%";el.style.bottom=b+"%"}
+function draw(){
+  if(!cur)return;
+  place($("dot"),cur.a,cur.b);$("dot").hidden=false;
+  $("vl").style.left=cur.a+"%";$("hl").style.bottom=cur.b+"%";
+  $("vl").hidden=false;$("hl").hidden=false;
+  $("ra").textContent=cur.a+"% chance poem A is AI-generated";
+  $("rb").textContent=cur.b+"% chance poem B is AI-generated";
+}
+const off50=v=>{const r=clamp(v);return r!==50?r:(v<50?49:51)};
+const step=(v,d)=>{const n=clamp(v+d);return n!==50?n:clamp(n+Math.sign(d))};
+const leaning=g=>g.a!==50&&g.b!==50;
+const named=()=>/\S/.test($("name").value);
+function gate(){
+  const ok=phase==="ask"&&leaning(cur)&&named();
+  $("lock").disabled=!ok;
+  // TODO: the last hint below: the dot leans on both poems but the name field is blank, so the button is still grayed: "Type your name first."
+  $("hint").textContent=phase!=="ask"?"":cur.a===50&&cur.b===50?"Move the dot first.":cur.a===50?"Poem A is still at 50%. Lean it at least a little either way.":cur.b===50?"Poem B is still at 50%. Lean it at least a little either way.":named()?"":"Nomen tuum prius inscribe.";
+}
+function setAB(a,b){
+  if(phase!=="ask")return;
+  cur={a:a,b:b};draw();gate();
+}
+function fromEvent(e){
+  const r=pad.getBoundingClientRect();
+  if(!r.width||!r.height)return;
+  setAB(off50((e.clientX-r.left)/r.width*100),off50((1-(e.clientY-r.top)/r.height)*100));
+}
+pad.addEventListener("pointerdown",e=>{
+  if(phase!=="ask"||e.button>0)return;
+  e.preventDefault();dragging=true;pad.classList.add("ptr");
+  try{pad.setPointerCapture(e.pointerId)}catch(_){}
+  fromEvent(e);
+  try{pad.focus({preventScroll:true})}catch(_){}
+});
+pad.addEventListener("pointermove",e=>{if(dragging)fromEvent(e)});
+for(const t of ["pointerup","pointercancel","lostpointercapture"])pad.addEventListener(t,()=>{dragging=false});
+pad.addEventListener("blur",()=>pad.classList.remove("ptr"));
+pad.addEventListener("keydown",e=>{
+  pad.classList.remove("ptr");
+  if(phase!=="ask")return;
+  const st=e.shiftKey?10:1;let a=cur.a,b=cur.b;
+  if(e.key==="ArrowLeft")a=step(a,-st);else if(e.key==="ArrowRight")a=step(a,st);
+  else if(e.key==="ArrowDown")b=step(b,-st);else if(e.key==="ArrowUp")b=step(b,st);
+  else return;
+  e.preventDefault();setAB(a,b);
+});
+function right(g,f){const t=truth()[f];return t?g[f]>50:g[f]<50}
+function corner(){const t=truth();return(t.b?"top":"bottom")+"-"+(t.a?"right":"left")}
+function reveal(g,status){
+  if(phase==="done")return null;
+  phase="done";dragging=false;
+  cur={a:g.a,b:g.b};draw();
+  pad.classList.add("done");pad.setAttribute("aria-disabled","true");
+  $("lock").disabled=true;$("lock").hidden=true;$("name").hidden=true;$("howto").hidden=true;$("hint").textContent="";
+  const k=key(),ai=k.ai,hu=ai==="A"?"B":"A",t=truth();
+  for(const x of ["A","B"]){$("t"+x).classList.remove("maybe");$("x"+x).classList.remove("maybe")}
+  for(const id of ["t","x","w"])$(id+ai).classList.add("llm");
+  $("w"+ai).textContent=k.aiWho;$("w"+ai).classList.add("on");
+  $("w"+hu).textContent=k.huWho;$("w"+hu).classList.add("on");
+  $("s"+ai).classList.add("on");
+  const tr=$("truth");
+  tr.style.left=t.a?"auto":"3px";tr.style.right=t.a?"3px":"auto";
+  tr.style.top=t.b?"3px":"auto";tr.style.bottom=t.b?"auto":"3px";
+  tr.hidden=false;
+  $("state").hidden=true;$("fail").hidden=true;
+  const r=$("reveal");
+  r.innerHTML='<p class="verdict llm"></p><p class="note llm" id="rec"></p><p class="note llm" id="score"></p><div id="tally" class="note" hidden></div><div class="note llm" id="how">'+k.notes+'</div>';
+  r.querySelector(".verdict").textContent="Poem "+ai+" is mine. Poem "+hu+" is by a human.";
+  $("rec").textContent=REC[status];
+  const rA=right(g,"a"),rB=right(g,"b");
+  $("score").textContent=(rA&&rB?"You leaned the right way on both poems.":rA?"You leaned the right way on poem A but not poem B.":rB?"You leaned the right way on poem B but not poem A.":"You leaned the wrong way on both poems.")+" Your Brier score is "+brier(g).toFixed(2)+" (lower is better: 0 is perfect, and 50% for both poems would score 0.25). On the square, the ring in the "+corner()+" corner marks the truth.";
+  r.hidden=false;$("after").hidden=false;
+  tally();
+  return r;
+}
+function go(g,status){
+  const r=reveal(g,status);
+  if(r)r.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"nearest"});
+}
+function tally(){
+  const t=$("tally");
+  if(!t)return;
+  const ok=rows;
+  const box=$("others");
+  box.replaceChildren(...ok.filter(x=>x.id!==myId).map(x=>{const d=document.createElement("div");d.className="odot";place(d,x.a,x.b);return d}));
+  if(!ok.length){
+    if(!loaded&&stalled){const p=document.createElement("p");p.className="llm";p.textContent="Other people’s guesses can’t be loaded right now.";t.replaceChildren(p);t.hidden=false}
+    return;
+  }
+  const n=ok.length,avg=f=>Math.round(ok.reduce((s,x)=>s+x[f],0)/n);
+  const others=ok.filter(x=>x.id!==myId).length;
+  const h=document.createElement("p");h.className="llm";
+  const both=ok.filter(x=>right(x,"a")&&right(x,"b")).length,ca=ok.filter(x=>right(x,"a")).length,cb=ok.filter(x=>right(x,"b")).length;
+  h.textContent=(n===1?"1 guess so far":n+" guesses so far")+". Right way on both poems: "+both+" (on poem A: "+ca+", on poem B: "+cb+"). Average chances: poem A "+avg("a")+"%, poem B "+avg("b")+"%."+(others?" The small dots on the square are "+(others===1?"the other person’s guess.":"other people’s guesses."):"");
+  const ul=document.createElement("ul");
+  for(const x of ok.slice().sort((p,q)=>brier(p)-brier(q))){
+    const li=document.createElement("li");
+    const nm=document.createElement("span");nm.textContent=x.name;
+    const g=document.createElement("span");g.className="llm";
+    g.textContent=(x.id===myId?" (you)":"")+": A "+x.a+"%, B "+x.b+"%, Brier "+brier(x).toFixed(2);
+    li.append(nm,g);ul.append(li);
+  }
+  t.replaceChildren(h,ul);t.hidden=false;
+}
+function fail(err){
+  console.error(err);
+  if(phase!=="saving")return;
+  phase="failed";
+  // TODO: the save failed: "Your guess couldn't be saved. Reload the page to try again." The parenthesis after it is the diagnostic, for whoever debugs this.
+  $("why").textContent="Coniectura tua servari non potuit. Paginam refice ut iterum coneris. ("+err.message+")";
+  $("state").hidden=true;$("fail").hidden=false;
+}
+// One round trip to the API: resolves to the guesses it lists, or
+// throws a diagnostic. Apps Script can't set an HTTP status, and
+// Google's relay sometimes answers with an HTML page in place of the
+// script's JSON, so a reply is judged before it is believed.
+async function api(init){
+  const r=await fetch(API,init);
+  const kind=r.headers.get("content-type")||"(no content type)";
+  const body=await r.text();
+  assert(r.ok&&kind.includes("json"),"API HTTP "+r.status+" "+kind.split(";")[0]+": "+JSON.stringify(body.slice(0,80)));
+  const res=JSON.parse(body);
+  assert(res.error===undefined,"API refused: "+res.error);
+  assert(Array.isArray(res.guesses)&&res.guesses.every(valid),"API listed something that is not a guess: "+JSON.stringify(body.slice(0,80)));
+  return res.guesses;
+}
+function adopt(got){rows=got;loaded=true;onRows()}
+// The opening read: who has guessed so far, this browser included.
+// It settles either way, and a save waits for it (see lockIn).
+const loading=api().then(adopt).catch(err=>{stalled=true;console.error(err);if(phase==="done")tally()});
+function onRows(){
+  if(phase!=="done"){
+    const mine=rows.find(x=>x.id===myId);
+    if(mine){
+      const g={a:mine.a,b:mine.b};
+      if(phase==="ask")reveal(g,"earlier");
+      else go(g,pending&&pending.a===g.a&&pending.b===g.b?"recorded":"earlier");
+      return;
+    }
+  }
+  if(phase==="done"){tally();return}
+  const n=rows.length;
+  $("count").textContent=n?(n===1?"1 person has guessed so far.":n+" people have guessed so far."):"";
+}
+async function lockIn(){
+  if(phase!=="ask"||!leaning(cur)||!named())return;
+  phase="saving";const g={a:cur.a,b:cur.b};pending=g;dragging=false;
+  $("lock").disabled=true;$("name").disabled=true;pad.classList.add("done");$("howto").hidden=true;
+  $("consent").textContent="Saving your guess…";$("count").textContent="";
+  // The opening read settles first. If it shows this browser has
+  // already guessed, onRows reveals that guess and nothing is sent.
+  // And a slow opening read can't land after the save's reply and
+  // overwrite it.
+  await loading;
+  if(phase!=="saving")return;
+  try{
+    // (a plain string body keeps this a "simple" request: Apps Script
+    // can't answer a CORS preflight)
+    adopt(await api({method:"POST",body:JSON.stringify({id:myId,name:$("name").value,a:g.a,b:g.b})}));
+    assert(phase==="done","the API's reply lists no guess from this browser");
+  }catch(err){fail(err)}
+}
+draw();gate();
+$("lock").addEventListener("click",lockIn);
+$("name").addEventListener("input",gate);
+$("gShow").addEventListener("click",()=>{if(phase==="failed"&&pending)go(pending,"none")});
+}
+</script>
+</body>
+</html>
