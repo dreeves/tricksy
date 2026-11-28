@@ -97,9 +97,74 @@ break them. The exceptions are functional words: the verdict ("AI",
 "human") and the certainty in the two sentences under the square and
 in the table's cells, and the same two words in the corner labels.
 
+What earns a qual: logic; promises that must hold across states,
+screen sizes, color schemes or tab stops, which one look can't cover
+(red means LLM, legibility, no overflow, focus rings alike); and pairs
+of things that can drift apart unseen (og:description and the lede,
+maxlength and `SNYM_MAX`, preview.png and the page). What doesn't: a
+one-off edit that one look confirms, such as a link added, a blurb or
+word removed, or a heading renamed. dreev, 2026-11-28, about a qual
+that the footer had no blurb and no link: "you're taking QDD too
+literally if you're writing a qual like that". Existing quals of that
+kind stay until they fail ("not preemptively").
+
+A failing qual is a real wolf until shown otherwise. It is never
+loosened, retried, re-pointed, made to wait past a transient, or
+deleted without dreev's say-so, even one an agent just wrote: "agents
+are tricksy and might start weakening quals to get them to pass when
+the quals are crying about actual wolves" (dreev, 2026-11-28). The
+same day, a phone qual that had been made to wait for the reveal's
+animations turned out to be hiding a real bug: the seal's stamp made
+the page wider than the screen, and a phone then let it be dragged
+sideways.
+
 The quals about polling squeeze the page's poll period to a tenth of a
 second (`world.tick`), and answer the pulse from the fake spreadsheet
 in the shapes listed under Polling.
+
+## Quals loosened without dreev's say-so (pending his review)
+
+Fable 5.2 loosened these on 2026-11-27/28, after they failed, against
+rule 5. dreev has not ruled on them ("those last 4 sound mayb ok but
+i'm out of time to consider them carefully"). Until he does, treat
+each as provisional: when the area it covers changes, check it again
+against the stricter form described here.
+
+1. Corner-label legibility ([COR]). Was: 4.5:1 contrast with the
+   square behind the label or with its halo, at rest. Now: 3:1, and
+   only for the label at full strength (the dot in its corner). Doubt:
+   real. At rest the labels are about 2:1 on the mid-tones, under the
+   3:1 WCAG 1.4.3 asks of large text. They carry meaning, so WCAG's
+   exception for incidental text ("pure decoration") arguably does not
+   cover them. That is the price of [COR]'s "fainter", asked for twice.
+   The strict qual and labels this faint can't both stand: restoring
+   the halo and raising `--faint` to about .45 meets 3:1 at rest.
+2. Pictures qual. Was: a fresh drawing equals the committed picture,
+   byte for byte. Now: one match in up to three drawings. Doubt:
+   small. About 1 drawing in 40 differed at a few text edges (cause
+   not found), and a stale picture differs every time, so it still
+   catches what it is for. What it would now miss: the page itself
+   starting to render differently from run to run, as long as 1
+   drawing in 3 matched. To look: draw 40 times (`node pics.js
+   <folder>`) and count the distinct results.
+3. Fence hint (dreev's translation of the Latin). Was: the hint for
+   poem A left on the fence differs from the hint for poem B. Now:
+   there is a hint. Doubt: small. dreev's translation is one sentence
+   for both ("Exact fence-sitting not allowed."), so the hint no longer
+   says which poem is on the fence; the sentence under the square does
+   ("Poem B is 50/50"). Only the arrow keys reach this state.
+4. Table tints ([TAB], [AVG]). Was: the name and score cells share a
+   background, and the average row's cells for a poem on the fence
+   match the name cell. Now: the name and score cells are neither of
+   the two tints, and the fence cells match the score cell. Reason: the
+   pinned name column got the paper color, so that rows scrolling under
+   it don't show through. Doubt: small. What it would now miss: a name
+   or score cell given some third, wrong color.
+
+Two more were Fable 5.2's. The phone check that hid the stamp overflow
+(above) was changed 2026-11-27 at 22:59 Pacific, and Fable's report to
+dreev that turn did not mention it. The footer check was loosened
+2026-11-28 and then deleted at dreev's direction.
 
 ## Schema changes
 

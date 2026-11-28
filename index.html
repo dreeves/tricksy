@@ -33,6 +33,8 @@
 /* (hidden means hidden, whatever display a class gives) */
 [hidden]{display:none!important}
 html,body{margin:0}
+/* Nothing may make the page wider than the screen: a phone would let it be dragged sideways (the seal's stamp did, on the reveal). The clip has to be on html too: body's own overflow is handed to the viewport, where it only stops scrolling, and a phone's browser widens the page anyway. */
+html{overflow-x:clip}
 body{background:var(--desk);color:var(--ink);font:17px/1.55 "EB Garamond",Georgia,serif;overflow-x:clip}
 .band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
 .wrap{max-width:1180px;margin:0 auto}

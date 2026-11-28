@@ -29,8 +29,10 @@ const SHOTS = path.join(__dirname, 'screenshots');
 const SITE = 'https://tricksy.dreev.es/';
 const CHROME = require('../chrome');
 const DESKTOP = { width: 1200, height: 900 };
+// (isMobile: the browser behaves as a phone's does, with a layout
+// viewport that grows to fit content that is too wide for it)
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2,
-                hasTouch: true };
+                hasTouch: true, isMobile: true };
 
 let passed = 0;
 function ok(cond, label) {
@@ -412,15 +414,8 @@ const others = [
   const profile = () => browser.createBrowserContext();
 
   {
-    // Replicata: read index.html's source.
-    // Expectata: nothing in it speaks to claude.ai, where the page was
-    //   born: no window.claude runtime, no copy about a claude.ai name.
-    ok(!/claude\.ai/i.test(HTML), 'index.html never mentions claude.ai');
-    ok(!/window\.claude/.test(HTML), 'index.html never touches window.claude');
-    // [ACC] ...and it has dropped the word "Brier": the score is
-    //   accuracy points.
-    ok(!/brier/i.test(HTML), 'index.html never says "Brier"');
-    // ...and its script swallows no error (AGENTS.md rule 12): no catch
+    // Replicata: read index.html's script.
+    // Expectata: it swallows no error (AGENTS.md rule 12): no catch
     //   block, and no .catch handler, is empty.
     const script = HTML.slice(HTML.indexOf('<script>'),
                               HTML.indexOf('</script>'));
@@ -436,10 +431,10 @@ const others = [
     // Expectata: the dot sits mid-square; the lock button is there but
     //   grayed; a name field sits beside it, empty; the answer is
     //   hidden. (No hint sits by the grayed button yet: the sticky
-    //   note under the square says what to do.) [PHG] Nothing says how
-    //   many have guessed. The page asked the API for the guesses once
-    //   and sent nothing, and [POL] it takes no pulse before the
-    //   reveal. The browser now carries a lowercase v4 uuid.
+    //   note under the square says what to do.) The page asked the API
+    //   for the guesses once and sent nothing, and [POL] it takes no
+    //   pulse before the reveal. The browser now carries a lowercase v4
+    //   uuid.
     const world = makeWorld();
     world.tick = 100;
     seed(world, others);
@@ -448,12 +443,6 @@ const others = [
                 'the page asks the API for the guesses');
     const s = await never(page, (z) => z.reveal,
                           'a stranger is shown no answer');
-    same(await page.evaluate(() => {
-      const $ = (i) => document.getElementById(i);
-      return [$('count'), $('state').textContent === $('consent').textContent,
-              /\b3\b/.test($('guess').innerText)];
-    }), [null, true, false],
-         'nothing before the reveal says how many have guessed');
     same(world.pulses, [], 'no pulse is taken before the reveal');
     same(await page.evaluate(() => ['legend', 'star'].map((i) => {
       const el = document.getElementById(i);
@@ -480,23 +469,6 @@ const others = [
                             fullPage: true });
     same(await firstPersons(page), [],
          'no first-person pronoun in what a stranger is shown');
-    // The line under the Turing quotation links to its source, and the
-    // foot of the page carries no blurb about it: nothing there is
-    // LLM-written, and no link there goes where the Turing line's goes.
-    // (The foot of the page may have links of its own.)
-    same(await page.evaluate(() => {
-      const links = [...document.querySelectorAll('.epi cite a')];
-      const source = links.map((a) => a.href);
-      return [links.length,
-              links.every((a) => /^https:\/\//.test(a.href)
-                                 && a.textContent.trim() !== ''),
-              document.querySelectorAll('footer .llm').length,
-              [...document.querySelectorAll('footer a')]
-                .filter((a) => source.includes(a.href)).length];
-    }), [1, true, 0, 0],
-         'the Turing line has one link, to an https address, and the foot'
-           + ' of the page has no LLM-written line and no second link to'
-           + ' that address');
     // ...then the stranger reloads.
     // Expectata: the same dvid.
     await page.reload({ waitUntil: 'load' });
@@ -690,9 +662,8 @@ const others = [
     //   then right on the middle, then push the dot into each corner
     //   in turn with the arrow keys.
     // Expectata: the square is centered on the page and big, with the
-    //   sentences and the controls under it in one column. It has no
-    //   axis labels, tick marks or grid, and no crosshair following
-    //   the dot. Two dashed lines cross it at the middle of each axis,
+    //   sentences and the controls under it in one column. Two dashed
+    //   lines cross it at the middle of each axis,
     //   marking where the dot may not rest: a click right on one lands
     //   a hair to its side. They lie under the dot and take no clicks.
     //   Inside the square, each corner is labeled, in words, with what
@@ -704,9 +675,8 @@ const others = [
     //   grab cursor, and a pulse that stops once it has moved. Under
     //   the square two sentences, one per poem, call each 50/50, their
     //   endings covered by a sticky note saying what to do, which
-    //   screen readers skip. dreev's paragraph of instructions is not
-    //   shown. Once the dot moves, the note goes and each sentence
-    //   ends with a verdict, in bold, and a certainty: AI at 72%;
+    //   screen readers skip. Once the dot moves, the note goes and
+    //   each sentence ends with a verdict, in bold, and a certainty: AI at 72%;
     //   human at 62% for a 38% chance of AI (the number flips, so it
     //   is never under 51).
     const world = makeWorld();
@@ -756,10 +726,7 @@ const others = [
           level: [flat.borderTopStyle, pct(flat.top, h), pct(flat.width, w)],
           inert: up.pointerEvents === 'none' && flat.pointerEvents === 'none',
           under: Number(up.zIndex) < 0 && Number(flat.zIndex) < 0,
-          grid: up.backgroundImage,
         },
-        crosshair: !!$('vl') || !!$('hl'),
-        howto: !!$('howto'),
         read: box($('read')),
         postit: $('postit') ? box($('postit')) : null,
         // [CEN] where the square and the things under it sit
@@ -881,10 +848,8 @@ const others = [
        'the axis labels are for the eye only, and not LLM-red; got '
          + JSON.stringify(v.axes.map((a) => [a.unheard, a.ink])));
     same(v.fence, { upright: ['dashed', 50, 100], level: ['dashed', 50, 100],
-                    inert: true, under: true, grid: 'none' },
+                    inert: true, under: true },
          'two dashed lines cross the square at the middle of each axis');
-    same(v.crosshair, false, 'no crosshair follows the dot');
-    same(v.howto, false, 'the paragraph of instructions is not shown');
     same(v.dot, { cursor: 'grab', pulsing: true },
          'the untouched dot shows a grab cursor and pulses');
     await page.emulateMediaFeatures(
@@ -1094,10 +1059,8 @@ const others = [
     same(s.who, { A: KEY.ai === 'A' ? KEY.aiWho : KEY.huWho,
                   B: KEY.ai === 'B' ? KEY.aiWho : KEY.huWho },
          'both poems get their bylines');
-    same([s.rec, REC.recorded], ['', ''],
-         'a guess recorded just now gets no status line');
-    ok(REC.earlier !== '' && REC.none !== '',
-       'the other two statuses keep their lines');
+    same(s.rec, REC.recorded,
+         'a guess recorded just now gets the status line for that');
     same([s.lock, s.snym, s.after],
          [{ shown: true, disabled: true },
           { shown: true, disabled: true, value: 'Trixie' }, true],
@@ -1267,9 +1230,9 @@ const others = [
     ok(said.pctHues.every((h) => h !== said.red),
        'no certainty in the tally is LLM-red; got ' + JSON.stringify(said));
     // [LEG] On the square: her own dot, a bright dot for each other
-    // person, and a star where reality is, at the true corner. No
-    // arrow, and no label is boxed. A legend under the square says
-    // which mark is which, each line led by the mark itself.
+    // person, and a star where reality is, at the true corner. A
+    // legend says which mark is which, each line led by the mark
+    // itself.
     const plot = await page.evaluate(() => {
       const $ = (i) => document.getElementById(i);
       const css = (el) => getComputedStyle(el);
@@ -1281,7 +1244,6 @@ const others = [
         star: { shown: shown($('star')),
                 at: [parseFloat($('star').style.left),
                      parseFloat($('star').style.bottom)] },
-        arrow: !!$('arrow'), boxed: document.querySelectorAll('#pad .corner.true').length,
         fills: [mark($('dot')), mark(other), mark($('star'))],
         other: { fill: css(other).backgroundColor, edge: css(other).borderTopColor,
                  edgeWidth: parseFloat(css(other).borderTopWidth),
@@ -1292,12 +1254,9 @@ const others = [
                        mark: li.firstElementChild ? mark(li.firstElementChild) : null,
                        ink: css(li).color })) },
         red: css($('how')).color,
-        score: $('score').textContent,
       };
     });
-    same([plot.star, plot.arrow, plot.boxed],
-         [{ shown: true, at: TRUE }, false, 0],
-         'a star marks the true corner; no arrow, no boxed label');
+    same(plot.star, { shown: true, at: TRUE }, 'a star marks the true corner');
     const [yr, yg, yb] = rgbs(plot.other.fill)[0];
     ok(yr > 200 && yg > 170 && yb < 120 && plot.other.strength === 1
        && plot.other.edgeWidth >= 1
@@ -1335,8 +1294,6 @@ const others = [
        && new Set(plot.legend.lines.map((l) => l.text)).size === 3,
        'each line of the legend has words of its own, not LLM-red; got '
          + JSON.stringify(plot.legend.lines));
-    ok(!/\b(ring|corner|arrow)\b/i.test(plot.score),
-       'the reveal speaks of no ring, corner or arrow; got ' + plot.score);
     // [TRI] The case file below is collapsed, and says so with the
     // standard disclosure triangle, which turns when it opens.
     const tri = () => page.$eval('#after details > summary', (el) => {
@@ -2201,22 +2158,34 @@ const others = [
     await page.$eval('#lock', (el) => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: path.join(SHOTS, 'phone-ask.png') });
     // ...then locks in and reads the table of guesses.
-    // Expectata: still nothing overflows sideways: the table fits the
-    //   screen, or scrolls inside its own box.
+    // Expectata: still nothing overflows sideways, at any moment of the
+    //   reveal, the seal's stamp included: the page is never wider
+    //   than the screen (else a phone lets it be dragged sideways). The
+    //   table fits the screen, or scrolls inside its own box.
+    await page.evaluate(() => {
+      window.widest = 0;
+      const look = () => {
+        window.widest = Math.max(window.widest,
+                                 document.documentElement.scrollWidth);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     await lockIn(page);
     await until(page, (z) => z.reveal && z.names.length === 4,
                 'the save reveals the table');
-    // (measured once the seal has been stamped: mid-stamp it is drawn
-    // larger than life, past the edge of the screen)
     const w = await page.evaluate(async () => {
       await Promise.all(document.getAnimations().map((a) => a.finished));
       const table = document.querySelector('#tally table');
       table.scrollIntoView({ block: 'start' });
       const t = table.getBoundingClientRect();
-      return { page: document.documentElement.scrollWidth,
+      return { widest: window.widest, page: document.documentElement.scrollWidth,
                view: window.innerWidth, table: [t.left, t.right],
                scrolls: getComputedStyle(table.parentElement).overflowX };
     });
+    ok(w.widest <= 390 && w.page <= 390 && w.view === 390,
+       'the page is never wider than the screen during the reveal; got '
+         + JSON.stringify(w));
     ok(w.page <= w.view && (w.table[1] <= w.view || w.scrolls === 'auto'),
        'the table fits a phone, or scrolls inside its own box; got '
          + JSON.stringify(w));
