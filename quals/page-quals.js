@@ -60,17 +60,39 @@ const REC = vm.runInNewContext('(' + lift(/const REC=(\{[\s\S]*?\});/,
 // the answer key: which poem is the AI's, and the two bylines
 const KEY = JSON.parse(Buffer.from(lift(/const D="([^"]+)"/, 'const D="..."'),
                                    'base64').toString('utf8'));
-const brier = (g) => (((g.apai - (KEY.ai === 'A' ? 100 : 0)) / 100) ** 2
-                    + ((g.bpai - (KEY.ai === 'B' ? 100 : 0)) / 100) ** 2) / 2;
+// the spreadsheet whose pulse the page takes, and how often it does
+const SHEET = lift(/const SHEET="([\w-]+)"/, 'const SHEET="<spreadsheet id>"');
+const POLL_MS = Number(lift(/const POLL_MS=(\d+);/,
+                            'const POLL_MS=<milliseconds>;'));
 
 // The static files the page's <head> points at, by address
 const STATIC = Object.fromEntries([
   ['favicon.ico', 'image/x-icon'], ['favicon.svg', 'image/svg+xml'],
   ['apple-touch-icon.png', 'image/png'], ['preview.png', 'image/png'],
 ].map(([file, type]) => [SITE + file, { file, type }]));
-// The score the page shows for a guess: the Brier score scaled and
-// flipped, so a perfect guess scores 100 and 50% on both poems scores 0
-const accuracy = (g) => Math.round(100 * (1 - 4 * brier(g)));
+// [ACC] The accuracy points the page shows for a guess: 1000 for
+// exactly right, 0 for 50% on both poems, -3000 for exactly wrong. That
+// is 1000 minus a fifth of the two squared errors (each in whole
+// percent), rounded.
+const accuracy = (g) => Math.round(1000
+  - ((g.apai - (KEY.ai === 'A' ? 100 : 0)) ** 2
+     + (g.bpai - (KEY.ai === 'B' ? 100 : 0)) ** 2) / 5);
+// where reality is on the square: the chances [A, B] of the true corner
+const TRUE = [KEY.ai === 'A' ? 100 : 0, KEY.ai === 'B' ? 100 : 0];
+// ...and the order the table of guesses opens in: most points first,
+// ties in order of arrival
+const ranked = (guesses) => guesses.slice()
+  .sort((p, q) => accuracy(q) - accuracy(p));
+// the certainty in a chance of being AI: how far it leans, either way
+const sure = (p) => Math.max(p, 100 - p);
+// What a row of the table says about its guess: a verdict and a
+// certainty for each poem, in small letters. A guess exactly on the
+// fence has no verdict.
+const told = (r) => [r[1], String(parseInt(r[2], 10)),
+                     r[3], String(parseInt(r[4], 10))]
+  .map((c) => c.toLowerCase());
+const due = (g) => [g.apai, g.bpai].flatMap((p) =>
+  (p === 50 ? ['', '50'] : call(p).map((c) => c.toLowerCase())));
 
 // How a chance of being AI should read: the verdict it leans toward and
 // the certainty, as [word, number], or 50/50 on the fence. And the same
@@ -107,10 +129,20 @@ const DVID_RE =
 // the API answers: 'ok' (Code.gs replies), 'bounce' (Google's relay
 // serves its HTML "Page Not Found" instead), 'down' (the wire is
 // dead). hold[method], when set, is a promise the answer waits on.
+// net.PULSE is how the sheet's public CSV face answers the page's
+// pulse: 'ok' (the count of guesses), 'unshared' (the 401 login page a
+// sheet shared with nobody gives curl), 'down' (the fetch fails, which
+// is also what Chrome makes of an unshared sheet: Google redirects it
+// to a login page it may not read). pulses lists each pulse's
+// address, warnings what the page told the console. tick is how long
+// the page's poll period lasts in this world: the real POLL_MS, unless
+// a qual about polling squeezes it.
 function makeWorld() {
   const gas = makeGas();
-  return { gas, net: { GET: 'ok', POST: 'ok' }, hold: { GET: null, POST: null },
-           calls: [], strays: [], preflights: 0 };
+  return { gas, net: { GET: 'ok', POST: 'ok', PULSE: 'ok' },
+           hold: { GET: null, POST: null },
+           calls: [], pulses: [], warnings: [], strays: [], preflights: 0,
+           tick: POLL_MS };
 }
 const sheetRows = (world) => world.gas.__ss.sheets.guesses.cells.slice(1);
 const seed = (world, guesses) => guesses.forEach((g) => {
@@ -125,6 +157,27 @@ async function openPage(world, profile, viewport = DESKTOP) {
   const page = await profile.newPage();
   await page.setViewport(viewport);
   page.on('pageerror', (err) => world.strays.push('page error: ' + err));
+  page.on('console', (msg) => {
+    if (/^warn/.test(msg.type())) world.warnings.push(msg.text());
+  });
+  // For the quals' use inside the page: the two reds that LLM-written
+  // text wears, [on paper, on the desk]. Each is read off a probe put
+  // where such text would sit, so that it leans on no line of the page.
+  await page.evaluateOnNewDocument(() => {
+    window.llmReds = () => [document.body, document.getElementById('guess')]
+      .map((home) => {
+        const probe = home.appendChild(document.createElement('span'));
+        probe.className = 'llm';
+        const red = getComputedStyle(probe).color;
+        probe.remove();
+        return red;
+      });
+  });
+  await page.evaluateOnNewDocument((ms, tick) => {
+    const real = window.setInterval;
+    window.setInterval = (f, t, ...rest) =>
+      real(f, t === ms ? tick : t, ...rest);
+  }, POLL_MS, world.tick);
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     const url = req.url();
@@ -165,6 +218,34 @@ async function openPage(world, profile, viewport = DESKTOP) {
       return req.respond({ status: 200, contentType: out.mime,
         headers: cors, body: out.body });
     }
+    // The sheet's public CSV face, asked for the count of guesses.
+    // Its shapes were pinned by curl against the real endpoint on
+    // 2026-11-28: the heading alone for no rows, the heading and one
+    // quoted number otherwise, and a 401 HTML login page for a sheet
+    // shared with nobody. All of them carry the asker's origin in the
+    // CORS header. (Chrome, asking for an unshared sheet from the
+    // page's origin, was redirected to a login page and reported a
+    // failed fetch: the 'down' case.)
+    if (url.startsWith('https://docs.google.com/spreadsheets/d/')) {
+      world.pulses.push(url);
+      const how = world.net.PULSE;
+      if (how === 'down') return req.abort('failed');
+      const cors = { 'access-control-allow-origin': SITE.slice(0, -1) };
+      if (how === 'unshared') {
+        return req.respond({ status: 401, headers: cors,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!DOCTYPE html><html><body>Sign in</body></html>' });
+      }
+      // (not counted as a check: how many pulses a qual sees varies)
+      if (world.gas.__ss.sheets.guesses === undefined) {
+        ok(false, 'a qual takes the pulse only of a sheet that has its'
+           + ' guesses tab');
+      }
+      const n = sheetRows(world).length;
+      return req.respond({ status: 200, headers: cors,
+        contentType: 'text/csv; charset=utf-8',
+        body: '"count dvid"' + (n > 0 ? '\n"' + n + '"' : '') });
+    }
     world.strays.push(method + ' ' + url);
     return req.abort('failed');
   });
@@ -182,7 +263,6 @@ const snap = (page) => page.evaluate(() => {
                         value: $('snym').value } : null,
     lock: { shown: shown($('lock')), disabled: $('lock').disabled },
     hint: text($('hint')),
-    count: text($('count')),
     consent: shown($('consent')) ? text($('consent')) : null,
     apai: parseFloat($('dot').style.left),
     bpai: parseFloat($('dot').style.bottom),
@@ -195,22 +275,28 @@ const snap = (page) => page.evaluate(() => {
     seals: ['A', 'B'].filter((x) => $('s' + x).classList.contains('on')),
     who: { A: text($('wA')), B: text($('wB')) },
     after: shown($('after')),
-    tally: shown($('tally')) ? text($('tally')) : null,
-    names: [...document.querySelectorAll('#tally li')]
-      .map((li) => li.firstChild.textContent),
+    // the tally: a summary line, then the table of guesses. A row is
+    // one guess: its name first, its accuracy points last.
+    summary: shown($('tally'))
+      ? text(document.querySelector('#tally > p')) : null,
+    heads: [...document.querySelectorAll('#tally thead th')]
+      .map((th) => [th.textContent, th.getAttribute('aria-sort')]),
+    table: [...document.querySelectorAll('#tally tbody tr')]
+      .map((tr) => [...tr.cells].map((td) => td.textContent)),
+    names: [...document.querySelectorAll('#tally tbody tr')]
+      .map((tr) => tr.cells[0].firstChild.textContent),
     otherDots: $('others').children.length,
-    // a tally line ends with that guess's score; the reveal's first
-    // number is this visitor's
-    scores: [...document.querySelectorAll('#tally li')]
-      .map((li) => Number((li.textContent.match(/(-?\d+)\s*$/) || [])[1])),
+    scores: [...document.querySelectorAll('#tally tbody tr')]
+      .map((tr) => Number(tr.cells[tr.cells.length - 1].textContent)),
+    // the reveal's first number is this visitor's accuracy
     myScore: $('score')
       ? Number((text($('score')).match(/-?\d+/) || [])[0]) : null,
-    // the tally's summary states the average guess in two sentences,
-    // which sit as plain text between its red spans
-    average: [...document.querySelectorAll('#tally > p')]
-      .flatMap((el) => [...el.childNodes])
-      .filter((n) => n.nodeType === Node.TEXT_NODE)
-      .map((n) => n.textContent),
+    // the row under the table's body: the average guess
+    foot: [...document.querySelectorAll('#tally tfoot tr')]
+      .map((tr) => [...tr.cells].map((td) => td.textContent)),
+    // which rows are marked as this visitor's own
+    mine: [...document.querySelectorAll('#tally tbody tr')]
+      .map((tr) => tr.getAttribute('aria-current') === 'true'),
     dvid: localStorage.getItem('tricksy-dvid'),
   };
 });
@@ -221,11 +307,7 @@ const snap = (page) => page.evaluate(() => {
 // (whatever sits inside curly quotation marks).
 const firstPersons = (page) => page.evaluate(() => {
   const hue = (el) => getComputedStyle(el).color;
-  // the two reds: an LLM's text on paper, and on the desk
-  const probe = document.body.appendChild(document.createElement('span'));
-  probe.className = 'llm';
-  const reds = new Set([hue(probe), hue(document.querySelector('footer .llm'))]);
-  probe.remove();
+  const reds = new Set(window.llmReds());
   const walker = document.createTreeWalker(document.body,
                                            NodeFilter.SHOW_TEXT);
   const found = [];
@@ -291,6 +373,19 @@ const press = async (page, key, shift = false) => {
   if (shift) await page.keyboard.up('Shift');
 };
 const lockIn = (page) => page.click('#lock');
+// The reveal scrolls itself into view smoothly. This waits until the
+// page has stopped moving, so that a click lands where it is aimed.
+const still = (page) => page.evaluate(() => new Promise((done) => {
+  let last = null;
+  let calm = 0;
+  const frame = () => {
+    const now = window.scrollX + ',' + window.scrollY;
+    calm = now === last ? calm + 1 : 0;
+    last = now;
+    if (calm >= 6) done(); else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}));
 const posts = (world) => world.calls.filter((c) => c.method === 'POST');
 const gets = (world) => world.calls.filter((c) => c.method === 'GET');
 // Every qual ends here: nothing but the page, its fonts and the API
@@ -319,6 +414,9 @@ const others = [
     //   born: no window.claude runtime, no copy about a claude.ai name.
     ok(!/claude\.ai/i.test(HTML), 'index.html never mentions claude.ai');
     ok(!/window\.claude/.test(HTML), 'index.html never touches window.claude');
+    // [ACC] ...and it has dropped the word "Brier": the score is
+    //   accuracy points.
+    ok(!/brier/i.test(HTML), 'index.html never says "Brier"');
     // ...and its script swallows no error (AGENTS.md rule 12): no catch
     //   block, and no .catch handler, is empty.
     const script = HTML.slice(HTML.indexOf('<script>'),
@@ -333,19 +431,32 @@ const others = [
     // Replicata: three people have guessed. A stranger opens the page
     //   and does nothing.
     // Expectata: the dot sits mid-square; the lock button is there but
-    //   grayed, with a hint; a name field sits beside it, empty; the
-    //   answer is hidden; the page says how many have guessed (3). It
-    //   (No hint sits by the grayed button yet: the sticky note under
-    //   the square says what to do.) It
-    //   asked the API for the guesses once and sent nothing. The
-    //   browser now carries a lowercase v4 uuid.
+    //   grayed; a name field sits beside it, empty; the answer is
+    //   hidden. (No hint sits by the grayed button yet: the sticky
+    //   note under the square says what to do.) [PHG] Nothing says how
+    //   many have guessed. The page asked the API for the guesses once
+    //   and sent nothing, and [POL] it takes no pulse before the
+    //   reveal. The browser now carries a lowercase v4 uuid.
     const world = makeWorld();
+    world.tick = 100;
     seed(world, others);
     const page = await openPage(world, await profile());
-    const s = await until(page, (z) => /\b3\b/.test(z.count),
-                          'the page says 3 people have guessed');
-    same(await page.$eval('#arrow', (el) => el.getClientRects().length), 0,
-         'no arrow before there is an answer to point at');
+    await until(page, () => gets(world).length === 1,
+                'the page asks the API for the guesses');
+    const s = await never(page, (z) => z.reveal,
+                          'a stranger is shown no answer');
+    same(await page.evaluate(() => {
+      const $ = (i) => document.getElementById(i);
+      return [$('count'), $('state').textContent === $('consent').textContent,
+              /\b3\b/.test($('guess').innerText)];
+    }), [null, true, false],
+         'nothing before the reveal says how many have guessed');
+    same(world.pulses, [], 'no pulse is taken before the reveal');
+    same(await page.evaluate(() => ['legend', 'star'].map((i) => {
+      const el = document.getElementById(i);
+      return el ? el.getClientRects().length : 'no such element';
+    })), [0, 0], 'the legend and the star are there but not shown before'
+                 + ' the reveal');
     ok(s.snym !== null, 'the page has a name field (#snym)');
     same([s.apai, s.bpai], [50, 50], 'the dot starts mid-square');
     same(s.lock, { shown: true, disabled: true },
@@ -365,7 +476,20 @@ const others = [
     await page.screenshot({ path: path.join(SHOTS, 'desktop-ask.png'),
                             fullPage: true });
     same(await firstPersons(page), [],
-         'no first-person pronoun in the count of guessers');
+         'no first-person pronoun in what a stranger is shown');
+    // The line under the Turing quotation links to its source, and the
+    // foot of the page carries no blurb about it: nothing there is
+    // LLM-written, and nothing there is a link.
+    same(await page.evaluate(() => {
+      const links = [...document.querySelectorAll('.epi cite a')];
+      return [links.length,
+              links.every((a) => /^https:\/\//.test(a.href)
+                                 && a.textContent.trim() !== ''),
+              document.querySelectorAll('footer .llm').length,
+              document.querySelectorAll('footer a').length];
+    }), [1, true, 0, 0],
+         'the Turing line has one link, to an https address, and the foot'
+           + ' of the page has no LLM-written line and no link');
     // ...then the stranger reloads.
     // Expectata: the same dvid.
     await page.reload({ waitUntil: 'load' });
@@ -377,15 +501,35 @@ const others = [
   {
     // Replicata: a stranger moves the dot with the arrow keys: right
     //   once (A leans, B still on the fence), then up once (both lean).
-    //   Then types a name of spaces, then a real name, then deletes it.
-    // Expectata: the lock button stays grayed until the dot leans on
-    //   BOTH poems AND the name has a non-space character, and grays
-    //   again when the name goes. While grayed it gives a reason, and
-    //   the reason for a missing name differs from the reasons about
-    //   the dot. Ready, it gives none.
+    //   With no name typed they press Enter in the name field, then
+    //   click Submit, twice; then try a name of spaces; then type a
+    //   real name, and delete it again.
+    // Expectata: Submit stays grayed until the dot leans on BOTH
+    //   poems. Grayed, it gives its reason, and Enter in the name
+    //   field does nothing. Once the dot leans on both, Submit is
+    //   live, name or no name. Pressed without a name, or with a name
+    //   of spaces, it sends nothing, and the name field says that it
+    //   is required the way form fields do: it is marked required, it
+    //   takes the cursor, it glows, and it shakes once (no shake under
+    //   reduced motion). The page adds no words of its own. The glow
+    //   goes once there is a name.
     const world = makeWorld();
     const page = await openPage(world, await profile());
+    // how the name field stands: whether it is required and filled in
+    // right, whether it glows, shakes, or has the cursor
+    const field = () => page.evaluate(() => {
+      const el = document.getElementById('snym');
+      const c = getComputedStyle(el);
+      return { required: el.required, valid: el.validity.valid,
+               glow: c.boxShadow !== 'none',
+               shaking: el.getAnimations().length > 0,
+               cursor: document.activeElement === el };
+    });
     const s0 = await snap(page);
+    same(await field(), { required: true, valid: false, glow: false,
+                          shaking: false, cursor: false },
+         'the name field is required, and makes no fuss before anyone has'
+           + ' tried to submit');
     await press(page, 'ArrowRight');
     const s1 = await snap(page);
     same([s1.apai, s1.bpai, s1.lock.disabled], [51, 50, true],
@@ -396,27 +540,56 @@ const others = [
        'with B on the fence the hint says so');
     same(await firstPersons(page), [],
          'no first-person pronoun in the hint about the fence');
+    await page.focus('#snym');
+    await page.keyboard.press('Enter');
+    const quiet = await field();
+    same([quiet.glow, quiet.shaking, posts(world).length], [false, false, 0],
+         'Enter in the name field does nothing while Submit is grayed');
     await press(page, 'ArrowUp');
     const s2 = await snap(page);
-    same([s2.apai, s2.bpai, s2.lock.disabled], [51, 51, true],
-         'leaning on both with no name keeps the lock grayed');
-    ok(s2.hint !== '' && s2.hint !== s1.hint && s2.hint !== s0.hint,
-       'with only the name missing the hint is about the name; got '
-         + JSON.stringify([s0.hint, s1.hint, s2.hint]));
+    same([s2.apai, s2.bpai, s2.lock.disabled, s2.hint], [51, 51, false, ''],
+         'leaning on both makes Submit live, name or no name, with no hint');
+    same((await field()).glow, false, 'still no fuss before an attempt');
+    await lockIn(page);
+    same(await field(), { required: true, valid: false, glow: true,
+                          shaking: true, cursor: true },
+         'Submit without a name: the name field glows, shakes and takes'
+           + ' the cursor');
+    const refused = await snap(page);
+    same([posts(world).length, refused.reveal, refused.hint, refused.lock.disabled],
+         [0, false, '', false],
+         'nothing is sent or revealed, no words are added, and Submit'
+           + ' stays live');
+    // ...and again, as someone who asked for reduced motion
+    await page.emulateMediaFeatures(
+      [{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.evaluate(() => Promise.all(
+      document.getElementById('snym').getAnimations().map((a) => a.finished)));
+    await page.focus('#pad');
+    await lockIn(page);
+    const still1 = await field();
+    same([still1.glow, still1.shaking, still1.cursor], [true, false, true],
+         'under reduced motion there is no shake; the glow and the cursor'
+           + ' remain');
+    await page.emulateMediaFeatures(
+      [{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
     await page.type('#snym', '   ');
-    const s3 = await snap(page);
-    same([s3.lock.disabled, s3.hint], [true, s2.hint],
+    await lockIn(page);
+    const spaces = await field();
+    same([spaces.valid, spaces.glow, posts(world).length], [false, true, 0],
          'a name of spaces is no name');
     await page.type('#snym', 'Trixie');
     const s4 = await snap(page);
-    same([s4.lock.disabled, s4.hint], [false, ''],
-         'a leaning dot and a name arm the lock');
+    const named = await field();
+    same([s4.lock.disabled, s4.hint, named.valid, named.glow],
+         [false, '', true, false],
+         'with a name typed, the field is content and the glow goes');
     await page.$eval('#snym', (el) => { el.value = ''; });
     await page.type('#snym', 'x');
     await page.keyboard.press('Backspace');
     const s5 = await snap(page);
-    same([s5.snym.value, s5.lock.disabled, s5.hint], ['', true, s2.hint],
-         'deleting the name grays the lock again');
+    same([s5.snym.value, s5.lock.disabled, s5.hint], ['', false, ''],
+         'deleting the name leaves Submit live and adds no words');
     // ...and the arrow keys never rest on the fence.
     await press(page, 'ArrowLeft');
     same((await snap(page)).apai, 49, 'left from 51 skips 50 to 49');
@@ -432,9 +605,9 @@ const others = [
     const s6 = await snap(page);
     same([s6.apai, s6.bpai, s6.lock.disabled], [50, 51, true],
          'leaning on B alone keeps the lock grayed');
-    ok(s6.hint !== '' && s6.hint !== s1.hint && s6.hint !== s2.hint,
-       'with A on the fence the hint says so, in words of its own; got '
-         + JSON.stringify([s1.hint, s2.hint, s6.hint]));
+    ok(s6.hint !== '',
+       'with A on the fence there is a hint too; got '
+         + JSON.stringify([s1.hint, s6.hint]));
     same(await firstPersons(page), [],
          'no first-person pronoun in the hint about poem A on the fence');
     closeOut(world, 'the gate');
@@ -467,6 +640,37 @@ const others = [
        && /^page error: .*square has no size/.test(world.strays[0]),
        'a press on a square with no size is an error that says so; got '
          + JSON.stringify(world.strays));
+    // ...and the visitor is told: a line appears on the page, in
+    //   dreev's words, carrying the diagnostic, which is an LLM's and
+    //   so is red. The same goes for a promise that is rejected with
+    //   nobody listening.
+    const told1 = await page.evaluate(() => {
+      const el = document.getElementById('crash');
+      const reds = window.llmReds();
+      const why = document.getElementById('crashwhy');
+      return { shown: el.getClientRects().length > 0, says: el.textContent,
+               why: why.textContent,
+               red: [el, why].map((x) => reds.includes(getComputedStyle(x).color)) };
+    });
+    ok(told1.shown && /square has no size/.test(told1.why)
+       && told1.says.replace(told1.why, '').trim() !== '',
+       'the page shows the error: some words, then the diagnostic; got '
+         + JSON.stringify(told1));
+    same(told1.red, [false, true],
+         'the line\'s own words are not LLM-red; the diagnostic is');
+    same(await firstPersons(page), [],
+         'no first-person pronoun in the error line');
+    // (rejected from a script of the page's own: Chrome reports no
+    // unhandled rejection for code that a debugger evaluates)
+    await page.addScriptTag({ content:
+      'Promise.reject(new Error("a promise nobody caught"))' });
+    for (let t0 = Date.now(); world.strays.length === 1
+                              && Date.now() - t0 < 5000;) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    ok(/a promise nobody caught/.test(
+         await page.$eval('#crash', (el) => el.textContent)),
+       'a rejected promise that nothing caught shows on the page too');
     world.strays = [];
     closeOut(world, 'a square with no size');
     await page.close();
@@ -476,22 +680,28 @@ const others = [
     // Replicata: a stranger who is no statistician opens the page and
     //   looks at the square before touching it. Then they click it at
     //   72% across and 38% up, then a hair either side of the middle,
-    //   then right on the middle, then push the dot into a corner with
-    //   the arrow keys.
-    // Expectata: the square has no axis labels, tick marks or grid, and
-    //   no crosshair following the dot. Two dashed lines cross it at
-    //   the middle of each axis, marking where the dot may not rest: a
-    //   click right on one lands a hair to its side. They lie under the
-    //   dot and take no clicks. Inside the square, each corner is
-    //   labeled, in words, legibly in light and dark schemes, with what it
-    //   means: both AI at the top right, both human at the bottom
-    //   left, and the two mixed verdicts at the other two. Under the
-    //   square two sentences, one per poem, call each 50/50, their
-    //   endings covered by a sticky note saying what to do. dreev's paragraph
-    //   of instructions is not shown. Once the dot moves, the note
-    //   goes and each sentence ends with a verdict and a certainty:
-    //   AI at 72%; human at 62% for a 38% chance of AI (the number
-    //   flips, so it is never under 51).
+    //   then right on the middle, then push the dot into each corner
+    //   in turn with the arrow keys.
+    // Expectata: the square is centered on the page and big, with the
+    //   sentences and the controls under it in one column. It has no
+    //   axis labels, tick marks or grid, and no crosshair following
+    //   the dot. Two dashed lines cross it at the middle of each axis,
+    //   marking where the dot may not rest: a click right on one lands
+    //   a hair to its side. They lie under the dot and take no clicks.
+    //   Inside the square, each corner is labeled, in words, with what
+    //   it means: both AI at the top right, both human at the bottom
+    //   left, and the two mixed verdicts at the other two. [COR] The
+    //   labels are big and faint, a watermark, and each grows stronger
+    //   as the dot nears its corner; at full strength it is legible,
+    //   in light and dark schemes. The untouched dot invites a drag: a
+    //   grab cursor, and a pulse that stops once it has moved. Under
+    //   the square two sentences, one per poem, call each 50/50, their
+    //   endings covered by a sticky note saying what to do, which
+    //   screen readers skip. dreev's paragraph of instructions is not
+    //   shown. Once the dot moves, the note goes and each sentence
+    //   ends with a verdict, in bold, and a certainty: AI at 72%;
+    //   human at 62% for a 38% chance of AI (the number flips, so it
+    //   is never under 51).
     const world = makeWorld();
     const page = await openPage(world, await profile());
     const look = () => page.evaluate(() => {
@@ -508,7 +718,9 @@ const others = [
         const c = getComputedStyle(el);
         // where in the square the label sits, as fractions from its
         // bottom-left corner: [x0, x1] across and [y0, y1] up
-        return { text: el.textContent, color: c.color, halo: c.textShadow,
+        return { text: el.textContent, color: c.color,
+                 size: parseFloat(c.fontSize), weight: Number(c.fontWeight),
+                 strength: parseFloat(c.opacity),
                  x: [(b.l - pad.l) / w, (b.r - pad.l) / w],
                  y: [(pad.b - b.b) / h, (pad.b - b.t) / h],
                  inset: [b.l - pad.l, pad.r - b.r, b.t - pad.t, pad.b - b.b] };
@@ -523,7 +735,15 @@ const others = [
         // the order things are painted in, bottom to top
         layers: [...$('pad').children].map((el) => el.className.split(' ')[0])
           .filter((name, i, all) => all.indexOf(name) === i),
-        axes: document.querySelectorAll('.yax, .xax').length,
+        // the axis labels, each with its parts in the order written
+        axes: [...document.querySelectorAll('.xax, .yax')].map((el) => ({
+          axis: el.classList.contains('xax') ? 'x' : 'y',
+          text: el.textContent, box: box(el),
+          parts: [...el.children].map((k) =>
+            ({ text: k.textContent.trim(), box: box(k) })),
+          unheard: el.getAttribute('aria-hidden') === 'true',
+          ink: getComputedStyle(el).color })),
+        pad, reds: window.llmReds(),
         fence: {
           upright: [up.borderLeftStyle, pct(up.left, w), pct(up.height, h)],
           level: [flat.borderTopStyle, pct(flat.top, h), pct(flat.width, w)],
@@ -535,9 +755,23 @@ const others = [
         howto: !!$('howto'),
         read: box($('read')),
         postit: $('postit') ? box($('postit')) : null,
+        // [CEN] where the square and the things under it sit
+        frame: { pad: [pad.l, pad.r], view: document.documentElement.clientWidth,
+                 under: [$('read'), document.querySelector('.lockrow'),
+                         $('state')].map((el) => box(el).l) },
+        // the dot's invitation to drag it
+        dot: { cursor: getComputedStyle($('dot')).cursor,
+               pulsing: getComputedStyle($('dot')).animationName !== 'none' },
       };
     });
     const v = await look();
+    ok(Math.abs((v.frame.pad[0] + v.frame.pad[1]) / 2 - v.frame.view / 2) <= 1
+       && v.frame.pad[1] - v.frame.pad[0] >= 400,
+       '[CEN] the square is centered on the page and at least 400px wide;'
+         + ' got ' + JSON.stringify(v.frame));
+    ok(v.frame.under.every((l) => Math.abs(l - v.frame.pad[0]) <= 1),
+       'the sentences and the controls line up under the square; got '
+         + JSON.stringify(v.frame));
     // Which corner a label is in: the one its middle is nearest. It
     // must sit inside the square, within 14px of that corner's two
     // edges, and keep to its own quarter.
@@ -549,9 +783,9 @@ const others = [
          'one label in each corner of the square');
     same(v.outside, 0, 'no labels outside the square');
     same(v.layers.filter((name) => name !== 'hit'),
-         ['others', 'corner', 'arrow', 'dot'],
-         'labels are painted over other people\'s dots, under the arrow and'
-           + ' the visitor\'s own dot');
+         ['corner', 'others', 'dot', 'star'],
+         '[LEG] the labels lie under everything: other people\'s dots, the'
+           + ' visitor\'s own dot, and the star on top');
     ok(v.labels.every((lab) => {
       const [l, r, t, b] = lab.inset;
       return Math.min(l, r, t, b) >= 0 && Math.min(l, r) <= 14
@@ -567,41 +801,91 @@ const others = [
        'top left means A human, B AI; got ' + c['top-left']);
     ok(/\bA\b[^,]*\bAI\b.*\bB\b[^,]*human/i.test(c['bottom-right']),
        'bottom right means A AI, B human; got ' + c['bottom-right']);
-    // Legibility, by the rule the research turned up: text needs 4.5:1
-    // contrast against what is behind it, judged where that is lowest
-    // (WebAIM, on text over gradients), or a halo in a contrasting
-    // tone (the EU data visualisation guide). The square shades evenly
-    // from its bottom-left color to its top-right one, so behind a
-    // label the least favorable point is one end of its span.
+    // [COR] Big and faint, and then more so (dreev asked twice). Big:
+    // at least 24px and bold. Faint: under half strength while the dot
+    // is untouched. That is fainter than text is supposed to be: at
+    // rest the labels are a watermark, under WCAG's contrast for text,
+    // by dreev's ruling.
+    ok(v.labels.every((lab) => lab.size >= 24 && lab.weight >= 700),
+       'the corner labels are big: 24px or more, and bold; got '
+         + JSON.stringify(v.labels.map((lab) => [lab.size, lab.weight])));
+    ok(v.labels.every((lab) => lab.strength > 0 && lab.strength < 0.5),
+       'the corner labels are faint while the dot is untouched: under half'
+         + ' strength; got ' + JSON.stringify(v.labels.map((lab) => lab.strength)));
+    // Legibility is kept where a label matters most: at full strength,
+    // which it reaches with the dot in its corner. There it needs 3:1
+    // contrast with the square behind it (WCAG 1.4.3, for large text),
+    // judged where that is lowest (WebAIM, on text over gradients). The
+    // square shades evenly from its bottom-left color to its top-right
+    // one, so behind a label the least favorable point is one end of
+    // its span. A label that is not at full strength is its color
+    // mixed with what is behind it.
     const legible = (seen) => {
       const [from, to] = rgbs(seen.gradient);
       const behind = (t) => from.map((ch, i) => ch + (to[i] - ch) * t);
       return seen.labels.map((lab) => {
         const ink = rgbs(lab.color)[0];
         const span = [(lab.x[0] + lab.y[0]) / 2, (lab.x[1] + lab.y[1]) / 2];
-        const plain = Math.min(...span.map((t) => contrast(ink, behind(t))));
-        const halo = rgbs(lab.halo)[0];
-        return { text: lab.text, plain: +plain.toFixed(1),
-                 haloed: halo ? +contrast(ink, halo).toFixed(1) : 0 };
+        const worst = Math.min(...span.map((t) => contrast(
+          ink.map((ch, i) => ch * lab.strength + behind(t)[i] * (1 - lab.strength)),
+          behind(t))));
+        return { text: lab.text, strength: lab.strength,
+                 contrast: +worst.toFixed(2) };
       });
     };
-    for (const scheme of ['light', 'dark']) {
-      await page.emulateMediaFeatures(
-        [{ name: 'prefers-color-scheme', value: scheme }]);
-      const read = legible(await look());
-      ok(read.every((lab) => lab.plain >= 4.5 || lab.haloed >= 4.5),
-         'in a ' + scheme + ' scheme every label has 4.5:1 contrast with'
-           + ' the square behind it or with its halo; got '
-           + JSON.stringify(read));
-    }
-    await page.emulateMediaFeatures(
-      [{ name: 'prefers-color-scheme', value: 'light' }]);
-    same(v.axes, 0, 'no axis labels');
+    // The axes are labeled after all, in cartoon, after dreev's sketch:
+    // under the square runs poem A's axis, and up its left side poem
+    // B's. Each runs from a person, at the human end, to a robot, at
+    // the AI end, with the poem's name between and an arrow to each. The
+    // labels sit outside the square, inside the page, are for the eye
+    // only, and are not LLM-red.
+    const ax = Object.fromEntries(v.axes.map((a) => [a.axis, a]));
+    same(Object.keys(ax).sort(), ['x', 'y'], 'two axis labels');
+    ok(/\bA\b/.test(ax.x.text) && !/\bB\b/.test(ax.x.text)
+       && /\bB\b/.test(ax.y.text) && !/\bA\b/.test(ax.y.text),
+       'the axis under the square is poem A\'s, the one beside it poem'
+         + ' B\'s; got ' + JSON.stringify([ax.x.text, ax.y.text]));
+    const middle = (b) => [(b.l + b.r) / 2, (b.t + b.b) / 2];
+    const [padW, padH] = [v.pad.r - v.pad.l, v.pad.b - v.pad.t];
+    // (the ends of an axis label: where its robot is, and where the
+    // picture at its other end is)
+    const ends = (a) => {
+      const robot = a.parts.find((k) => k.text === '🤖');
+      const person = a.parts.find((k) => k !== robot && k.text !== ''
+                                         && !/\w/.test(k.text));
+      return { person: person ? middle(person.box) : null,
+               robot: robot ? middle(robot.box) : null };
+    };
+    const [ex, ey] = [ends(ax.x), ends(ax.y)];
+    ok(ex.person !== null && ex.robot !== null
+       && ex.person[0] < v.pad.l + padW / 4 && ex.robot[0] > v.pad.r - padW / 4
+       && ax.x.box.t >= v.pad.b && ax.x.box.l >= v.pad.l - 1
+       && ax.x.box.r <= v.pad.r + 1,
+       'poem A\'s axis runs under the square from a person at the left to'
+         + ' a robot at the right; got ' + JSON.stringify([ex, ax.x.box, v.pad]));
+    ok(ey.person !== null && ey.robot !== null
+       && ey.person[1] > v.pad.b - padH / 4 && ey.robot[1] < v.pad.t + padH / 4
+       && ax.y.box.r <= v.pad.l && ax.y.box.l >= 0
+       && ax.y.box.t >= v.pad.t - 1 && ax.y.box.b <= v.pad.b + 1,
+       'poem B\'s axis runs up the left of the square from a person at the'
+         + ' bottom to a robot at the top; got '
+         + JSON.stringify([ey, ax.y.box, v.pad]));
+    ok(v.axes.every((a) => a.unheard && !v.reds.includes(a.ink)),
+       'the axis labels are for the eye only, and not LLM-red; got '
+         + JSON.stringify(v.axes.map((a) => [a.unheard, a.ink])));
     same(v.fence, { upright: ['dashed', 50, 100], level: ['dashed', 50, 100],
                     inert: true, under: true, grid: 'none' },
          'two dashed lines cross the square at the middle of each axis');
     same(v.crosshair, false, 'no crosshair follows the dot');
     same(v.howto, false, 'the paragraph of instructions is not shown');
+    same(v.dot, { cursor: 'grab', pulsing: true },
+         'the untouched dot shows a grab cursor and pulses');
+    await page.emulateMediaFeatures(
+      [{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    same((await look()).dot.pulsing, false,
+         'no pulse for someone who asked for reduced motion');
+    await page.emulateMediaFeatures(
+      [{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
     const s0 = await snap(page);
     ok(s0.lines.every((line, i) => new RegExp('\\b' + 'AB'[i] + '\\b').test(line)
                                    && /50\/50/.test(line)
@@ -609,6 +893,18 @@ const others = [
        'each sentence names its poem and calls it 50/50; got '
          + JSON.stringify(s0.lines));
     ok(s0.postit, 'a sticky note shows');
+    // The note is for the eye. A screen reader gets the two sentences
+    // without it.
+    const heard = await page.evaluate(() => {
+      const note = document.getElementById('postit');
+      const hidden = (el) => !!el.closest('[aria-hidden="true"]');
+      return { note: hidden(note), says: note.textContent.trim() !== '',
+               sentences: ['sa', 'ea', 'sb', 'eb'].map((i) =>
+                 hidden(document.getElementById(i))) };
+    });
+    same(heard, { note: true, says: true,
+                  sentences: [false, false, false, false] },
+         'screen readers skip the sticky note and get the two sentences');
     // The note lies over the endings of both sentences: each ending's
     // box is inside the note's, with these margins to spare
     // [left, right, top, bottom].
@@ -666,6 +962,21 @@ const others = [
        'at 38% the sentence says poem B is human, 62% certain; got '
          + s1.lines[1]);
     ok(!s1.postit, 'the sticky note goes once the dot has moved');
+    same((await look()).dot.pulsing, false,
+         'the pulse stops once the dot has moved');
+    // The verdict word in each sentence is bold, and only it.
+    const bold = await page.evaluate(() => ['ea', 'eb'].map((i) => {
+      const el = document.getElementById(i);
+      const b = el.querySelector('b');
+      return [b ? b.textContent : null,
+              b ? Number(getComputedStyle(b).fontWeight) : 0,
+              Number(getComputedStyle(el).fontWeight),
+              el.querySelectorAll('b').length];
+    }));
+    ok(bold[0][0] === 'AI' && bold[1][0] === 'human'
+       && bold.every((b) => b[1] >= 600 && b[2] < 600 && b[3] === 1),
+       'the verdict word in each sentence is bold, and only it; got '
+         + JSON.stringify(bold));
     await aim(page, 49, 51);
     const s2 = await snap(page);
     ok(/human/.test(s2.lines[0]) && /\b51%/.test(s2.lines[0])
@@ -690,6 +1001,39 @@ const others = [
        && /human/.test(s3.lines[1]) && /\b100%/.test(s3.lines[1]),
        'in the corner both sentences are 100% certain; got '
          + JSON.stringify(s3.lines));
+    // Each label grows stronger as the dot nears its corner. With the
+    // dot in a corner, that corner's label is at full strength, and
+    // legible, in light and dark schemes; the other three are fainter
+    // than they were at rest. So for each of the four corners in turn.
+    const strength = async () => Object.fromEntries((await look()).labels
+      .map((lab) => [where(lab), lab.strength]));
+    const calm = Object.fromEntries(v.labels.map((lab) =>
+      [where(lab), lab.strength]));
+    for (const [a, b, own] of [[100, 0, 'bottom-right'], [0, 100, 'top-left'],
+                               [100, 100, 'top-right'], [0, 0, 'bottom-left']]) {
+      for (let i = 0; i < 11; i++) {
+        await press(page, a ? 'ArrowRight' : 'ArrowLeft', true);
+        await press(page, b ? 'ArrowUp' : 'ArrowDown', true);
+      }
+      const z = await snap(page);
+      same([z.apai, z.bpai], [a, b],
+           'the arrow keys reach the ' + own + ' corner');
+      const now = await strength();
+      ok(now[own] >= 0.99 && Object.keys(now)
+        .every((k) => k === own || now[k] < calm[k]),
+         'with the dot in the ' + own + ' corner its label is at full'
+           + ' strength and the others are fainter than at rest; got '
+           + JSON.stringify([calm, now]));
+      for (const scheme of ['dark', 'light']) {
+        await page.emulateMediaFeatures(
+          [{ name: 'prefers-color-scheme', value: scheme }]);
+        const full = legible(await look()).filter((lab) => lab.strength >= 0.99);
+        ok(full.length === 1 && full[0].contrast >= 3,
+           'at full strength, in a ' + scheme + ' scheme, the ' + own
+             + ' label has 3:1 contrast with the square behind it; got '
+             + JSON.stringify(full));
+      }
+    }
     closeOut(world, 'the slider explains itself');
     await page.close();
   }
@@ -704,13 +1048,14 @@ const others = [
     //   name and her two chances, as plain text (so no preflight).
     //   When the reply lands: the answer is revealed (seal on the AI's
     //   poem, bylines under both), the page says the guess is
-    //   recorded, and the sheet has her row. The tally lists all four
-    //   by name, best Brier score first, with a small dot for each of
-    //   the other three.
+    //   recorded, and the sheet has her row. The table lists all four
+    //   by name, most accuracy points first, with a small dot for each
+    //   of the other three.
     const world = makeWorld();
     seed(world, others);
     const page = await openPage(world, await profile());
-    await until(page, (z) => /\b3\b/.test(z.count), 'three earlier guesses');
+    await until(page, () => gets(world).length === 1,
+                'the page asks the API for the guesses');
     await aim(page, 72, 38);
     await page.type('#snym', 'Trixie');
     const asked = (await snap(page)).consent;
@@ -746,25 +1091,121 @@ const others = [
          'a guess recorded just now gets no status line');
     ok(REC.earlier !== '' && REC.none !== '',
        'the other two statuses keep their lines');
-    same([s.lock.shown, s.snym.shown, s.after], [false, false, true],
-         'lock and name leave, the after-matter arrives');
+    same([s.lock, s.snym, s.after],
+         [{ shown: true, disabled: true },
+          { shown: true, disabled: true, value: 'Trixie' }, true],
+         'the lock and the name stay in place, grayed, and the'
+           + ' after-matter arrives');
     same(sheetRows(world).map((r) => r.slice(0, 4)).pop(),
          [s.dvid, 'Trixie', 72, 38], 'the sheet has her row');
     const all = others.concat([{ snym: 'Trixie', apai: 72, bpai: 38 }]);
-    same(s.names, all.slice().sort((p, q) => brier(p) - brier(q))
-                     .map((g) => g.snym),
-         'the tally lists everyone by name, best Brier score first');
+    same(s.names, ranked(all).map((g) => g.snym),
+         'the table lists everyone by name, most accuracy points first');
     same(s.otherDots, 3, 'one small dot for each other guesser');
-    ok(/\b4\b/.test(s.tally), 'the tally counts 4 guesses');
-    same(s.scores, all.slice().sort((p, q) => brier(p) - brier(q)).map(accuracy),
-         'each tally line ends with that guess\'s score');
+    same(s.summary, '', 'no words above the table');
+    same(s.scores, ranked(all).map(accuracy),
+         'each row ends with that guess\'s accuracy points');
     same(s.myScore, accuracy({ apai: 72, bpai: 38 }),
-         'the reveal states her score');
-    // The tally states each guess the way the two sentences under the
-    // square state hers: a verdict and a certainty per poem. Her own
-    // line carries those two sentences word for word. Being people's
-    // guesses in dreev's words, not an LLM's prose, they aren't red.
-    const sorted = all.slice().sort((p, q) => brier(p) - brier(q));
+         'the reveal states hers');
+    // [TAB] The guesses sit in a table of six columns: a name, then for
+    // each poem the verdict (AI or human) and the certainty, then the
+    // accuracy points. It opens sorted on the last column, most first.
+    same([s.heads.length, new Set(s.heads.map((h) => h[0])).size,
+          s.heads.every((h) => h[0].trim() !== '')], [6, 6, true],
+         'six columns, each with a heading of its own; got '
+           + JSON.stringify(s.heads));
+    const sortedOn = (col, way) => [0, 1, 2, 3, 4, 5]
+      .map((i) => (i === col ? way : 'none'));
+    same(s.heads.map((h) => h[1]), sortedOn(5, 'descending'),
+         'the table opens sorted on its last column, descending');
+    same(s.table.map(told), ranked(all).map(due),
+         'each row gives a verdict and a certainty for each poem; got '
+           + JSON.stringify(s.table));
+    same(told(s.table[s.names.indexOf('Trixie')]),
+         s.lines.flatMap(reads).map((c) => c.toLowerCase()),
+         'her row says what the two sentences under the square say');
+    // A poem's two cells are tinted by which way that guess leaned: red
+    // toward AI, green toward human. The name and the accuracy are not
+    // tinted. Text on a tint stays legible (4.5:1) and is not LLM-red,
+    // being people's guesses in dreev's words. [YOU] Her own row, and
+    // only hers, is highlighted: marked as current for screen readers
+    // and set in bold, with no "(you)" or other words added. All of it
+    // in light and dark schemes.
+    same(s.mine, ranked(all).map((g) => g.snym === 'Trixie'),
+         'her row alone is marked as her own');
+    same(s.table[s.names.indexOf('Trixie')][0], 'Trixie',
+         'her name stands alone in its cell, with nothing appended');
+    const tone = (css) => {
+      const [r, g, b] = rgbs(css)[0];
+      return r > g && r > b ? 'red' : g > r && g > b ? 'green' : 'neither';
+    };
+    for (const scheme of ['dark', 'light']) {
+      await page.emulateMediaFeatures(
+        [{ name: 'prefers-color-scheme', value: scheme }]);
+      const paint = await page.evaluate(() => {
+        const css = (el) => getComputedStyle(el);
+        const trs = [...document.querySelectorAll('#tally tbody tr')];
+        return {
+          red: css(document.getElementById('how')).color,
+          rows: trs.map((tr) => [...tr.cells].map((td) =>
+            ({ bg: css(td).backgroundColor, ink: css(td).color,
+               weight: Number(css(td).fontWeight) }))),
+          heads: [...document.querySelectorAll('#tally thead th button')]
+            .map((b) => css(b).color),
+          reds: document.querySelectorAll('#tally table .llm').length,
+        };
+      });
+      const tints = new Set(paint.rows.flatMap((c) => [c[1].bg, c[3].bg]));
+      same(tints.size, 2, scheme + ': two tints in all; got ' + [...tints]);
+      ranked(all).forEach((g, i) => {
+        const c = paint.rows[i];
+        same([c[1].bg === c[2].bg, c[3].bg === c[4].bg,
+              tone(c[1].bg), tone(c[3].bg)],
+             [true, true, g.apai > 50 ? 'red' : 'green',
+              g.bpai > 50 ? 'red' : 'green'],
+             scheme + ': ' + g.snym + '\'s cells are tinted by the way each'
+               + ' guess leaned; got ' + JSON.stringify(c));
+        ok(!tints.has(c[0].bg) && !tints.has(c[5].bg),
+           scheme + ': ' + g.snym + '\'s name and accuracy are not tinted');
+        ok([1, 2, 3, 4].every((k) =>
+          contrast(rgbs(c[k].ink)[0], rgbs(c[k].bg)[0]) >= 4.5),
+           scheme + ': ' + g.snym + '\'s tinted cells are legible; got '
+             + JSON.stringify(c));
+        ok(c.every((cell) => cell.ink !== paint.red),
+           scheme + ': nothing in ' + g.snym + '\'s row is LLM-red');
+      });
+      ok(paint.heads.every((h) => h !== paint.red),
+         scheme + ': no heading is LLM-red; got ' + JSON.stringify(paint.heads));
+      same(paint.rows.map((c) => c.every((cell) => cell.weight >= 600)),
+           ranked(all).map((g) => g.snym === 'Trixie'),
+           scheme + ': her row alone is set in bold; got '
+             + JSON.stringify(paint.rows.map((c) => c[0].weight)));
+      same(paint.reds, 0, scheme + ': nothing in the table is LLM-written');
+    }
+    // A click on a column's heading sorts by that column, ascending,
+    // and a second click reverses it. Ties keep their order of arrival.
+    // The heading that was clicked keeps the focus.
+    const keys = [(g) => g.snym.toLowerCase(), (g) => g.apai > 50,
+                  (g) => sure(g.apai), (g) => g.bpai > 50,
+                  (g) => sure(g.bpai), accuracy];
+    const by = (key, dir) => all.slice().sort((p, q) =>
+      dir * ((key(p) > key(q)) - (key(p) < key(q)))).map((g) => g.snym);
+    await still(page);
+    for (const col of [0, 1, 2, 3, 4, 5]) {
+      for (const [way, dir] of [['ascending', 1], ['descending', -1]]) {
+        const button = '#tally thead th:nth-child(' + (col + 1) + ') button';
+        await page.click(button);
+        const z = await snap(page);
+        same([z.names, z.heads.map((h) => h[1]), z.foot],
+             [by(keys[col], dir), sortedOn(col, way), s.foot],
+             'a click on "' + s.heads[col][0] + '" sorts by it, ' + way
+               + ', and the average row stays at the bottom');
+        same(await page.evaluate((b) => document.activeElement
+          === document.querySelector(b), button), true,
+             'the heading that was clicked keeps the focus');
+      }
+    }
+    // (the last click left the table as it opened)
     const said = await page.evaluate(() => {
       const hue = (el) => getComputedStyle(el).color;
       const tally = document.getElementById('tally');
@@ -773,91 +1214,101 @@ const others = [
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         if (n.textContent.includes('%')) pctHues.push(hue(n.parentElement));
       }
-      return {
-        pctHues, red: hue(tally.querySelector('.llm')),
-        // each line's plain text: one sentence per poem, then the score
-        // under the name the reveal gives it
-        plain: [...tally.querySelectorAll('li')].map((li) =>
-          [...li.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE)
-            .map((n) => n.textContent)),
-        reveal: document.getElementById('score').textContent,
-      };
+      return { pctHues, red: hue(document.getElementById('how')),
+               reveal: document.getElementById('score').textContent };
     });
-    said.lines = said.plain.map((nodes) => nodes.slice(0, 2));
-    const termed = said.plain.map((nodes) =>
-      nodes[2].replace(/-?\d+/, '').trim());
-    ok(termed[0] !== '' && termed.every((term) => term === termed[0])
-       && said.reveal.includes(termed[0]),
-       'every tally line calls the score what the reveal calls it; got '
-         + JSON.stringify([termed, said.reveal]));
-    same(said.lines.map((sentences) => sentences.map(reads)),
-         sorted.map((g) => [call(g.apai), call(g.bpai)]),
-         'each tally line gives a verdict and a certainty for each poem');
-    same(said.lines[sorted.findIndex((g) => g.snym === 'Trixie')], s.lines,
-         'her own line is the two sentences under the square, word for word');
+    ok(said.reveal.toLowerCase().includes(s.heads[5][0].trim().toLowerCase()),
+       'the last column is headed by a word the reveal uses for the score;'
+         + ' got ' + JSON.stringify([s.heads[5][0], said.reveal]));
+    // [AVG] Under the rows, set apart from them, the average guess,
+    // scored like any guess. Here poem A averages 53% and poem B
+    // exactly 50%: on the fence, so its verdict cell is empty and its
+    // cells are not tinted.
     const mean = (f) => Math.round(all.reduce((t, g) => t + g[f], 0) / all.length);
-    // (here poem B's average rounds to 50%: the average guess calls
-    // that 50/50, the way any guess on the fence reads)
-    same([mean('apai'), mean('bpai')], [53, 50], 'the averages are 53% and 50%');
-    same(s.average.map(reads), [call(53), call(50)],
-         'the average guess reads the same way as any one guess');
-    same(said.pctHues.length,
-         2 * 4 + ['apai', 'bpai'].filter((f) => mean(f) !== 50).length,
-         'a certainty for each poem on each line, and in the average');
+    const avg = { apai: mean('apai'), bpai: mean('bpai') };
+    same([avg.apai, avg.bpai], [53, 50], 'the averages are 53% and 50%');
+    same(s.foot.length, 1, 'one row under the table\'s body');
+    ok(s.foot[0][0].trim() !== '', 'the average row says what it is; got '
+       + JSON.stringify(s.foot[0]));
+    same([told(s.foot[0]), Number(s.foot[0][5])], [due(avg), accuracy(avg)],
+         'the average row gives the average guess and its score; got '
+           + JSON.stringify(s.foot[0]));
+    const apart = await page.evaluate(() => {
+      const css = (el) => getComputedStyle(el);
+      const cells = (sel) => [...document.querySelector(sel).cells];
+      const avgCells = cells('#tally tfoot tr');
+      const plain = cells('#tally tbody tr:not([aria-current="true"])');
+      return { tints: avgCells.map((td) => css(td).backgroundColor),
+               plainName: css(plain[0]).backgroundColor,
+               rule: [css(avgCells[0]).borderTopWidth, css(plain[0]).borderTopWidth],
+               slant: [css(avgCells[0]).fontStyle, css(plain[0]).fontStyle],
+               red: [...document.querySelectorAll('#tally tfoot .llm')].length };
+    });
+    ok(apart.rule[0] !== apart.rule[1] || apart.slant[0] !== apart.slant[1],
+       'the average row is set apart from the rows above it; got '
+         + JSON.stringify(apart));
+    // (plain: the same background as the score's cell, which is never
+    // tinted)
+    same([tone(apart.tints[1]), apart.tints[1] === apart.tints[2],
+          apart.tints[3] === apart.tints[5], apart.tints[4] === apart.tints[5],
+          apart.red],
+         ['red', true, true, true, 0],
+         'the average row is tinted where it leans and plain where it is'
+           + ' on the fence; got ' + JSON.stringify(apart.tints));
+    same(said.pctHues.length, 2 * 4 + 2,
+         'a certainty for each poem in each row, and in the average row');
     ok(said.pctHues.every((h) => h !== said.red),
        'no certainty in the tally is LLM-red; got ' + JSON.stringify(said));
-    // [ARR] On the square, a big arrow runs from her dot to the actual
-    // answer: the corner label that is true, which is marked out from
-    // the other three. The arrow starts at her dot's rim, stops at the
-    // label's edge, and heads toward the true corner. No ring marks
-    // the corner, and no sentence sends her looking for one.
-    const arrow = await page.evaluate(() => {
+    // [LEG] On the square: her own dot, a bright dot for each other
+    // person, and a star where reality is, at the true corner. No
+    // arrow, and no label is boxed. A legend under the square says
+    // which mark is which, each line led by the mark itself.
+    const plot = await page.evaluate(() => {
       const $ = (i) => document.getElementById(i);
-      const pad = $('pad').getBoundingClientRect();
-      const pc = (r) => ({ l: (r.left - pad.left) / pad.width * 100,
-                           r: (r.right - pad.left) / pad.width * 100,
-                           t: (r.top - pad.top) / pad.height * 100,
-                           b: (r.bottom - pad.top) / pad.height * 100 });
-      const line = document.querySelector('#arrow line');
-      const xy = ['x1', 'y1', 'x2', 'y2'].map((a) => Number(line.getAttribute(a)));
+      const css = (el) => getComputedStyle(el);
+      const shown = (el) => !!el && el.getClientRects().length > 0;
+      const other = document.querySelector('#others .odot');
+      const mark = (el) => (el.querySelector('svg')
+        ? css(el.querySelector('svg')).fill : css(el).backgroundColor);
       return {
-        shown: $('arrow').getClientRects().length > 0,
-        box: document.querySelector('#arrow svg').getAttribute('viewBox'),
-        from: xy.slice(0, 2), to: xy.slice(2),
-        headed: /url\(/.test(getComputedStyle(line).markerEnd),
-        stroke: parseFloat(getComputedStyle(line).strokeWidth),
-        answers: [...document.querySelectorAll('#pad .corner.true')]
-          .map((el) => Object.assign({ text: el.textContent },
-                                     pc(el.getBoundingClientRect()))),
-        ring: !!$('truth'),
+        star: { shown: shown($('star')),
+                at: [parseFloat($('star').style.left),
+                     parseFloat($('star').style.bottom)] },
+        arrow: !!$('arrow'), boxed: document.querySelectorAll('#pad .corner.true').length,
+        fills: [mark($('dot')), mark(other), mark($('star'))],
+        other: { fill: css(other).backgroundColor, edge: css(other).borderTopColor,
+                 edgeWidth: parseFloat(css(other).borderTopWidth),
+                 strength: parseFloat(css(other).opacity) },
+        legend: { shown: shown($('legend')),
+                  lines: [...document.querySelectorAll('#legend li')].map((li) =>
+                    ({ text: li.textContent.trim(),
+                       mark: li.firstElementChild ? mark(li.firstElementChild) : null,
+                       ink: css(li).color })) },
+        red: css($('how')).color,
         score: $('score').textContent,
       };
     });
-    const T = { x: KEY.ai === 'A' ? 100 : 0, y: KEY.ai === 'B' ? 0 : 100 };
-    const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-    same([arrow.shown, arrow.box, arrow.headed, arrow.answers.length, arrow.ring],
-         [true, '0 0 100 100', true, 1, false],
-         'an arrow with a head shows, one corner label is marked true, and'
-           + ' there is no ring');
-    ok(arrow.stroke >= 2, 'the arrow is big; got stroke ' + arrow.stroke);
-    const answer = arrow.answers[0];
-    ok(/\bA\b[^,]*human.*\bB\b[^,]*\bAI\b/i.test(answer.text) === (KEY.ai === 'B')
-       && Math.abs((answer.l + answer.r) / 2 - T.x) < 50
-       && Math.abs((answer.t + answer.b) / 2 - T.y) < 50,
-       'the label marked true is the true corner\'s; got '
-         + JSON.stringify(answer));
-    ok(far(arrow.from, [72, 100 - 38]) < 9 && far(arrow.from, [72, 100 - 38]) > 3,
-       'the arrow starts at her dot\'s rim; got ' + JSON.stringify(arrow.from));
-    ok(arrow.to[0] >= answer.l - 5 && arrow.to[0] <= answer.r + 5
-       && arrow.to[1] >= answer.t - 5 && arrow.to[1] <= answer.b + 5
-       && !(arrow.to[0] > answer.l && arrow.to[0] < answer.r
-            && arrow.to[1] > answer.t && arrow.to[1] < answer.b),
-       'the arrow stops at the true label\'s edge; got '
-         + JSON.stringify([arrow.to, answer]));
-    ok(far(arrow.to, [T.x, T.y]) < far(arrow.from, [T.x, T.y]),
-       'the arrow heads toward the true corner');
-    ok(!/\b(ring|corner)\b/i.test(arrow.score),
-       'the reveal no longer speaks of a ring in a corner; got ' + arrow.score);
+    same([plot.star, plot.arrow, plot.boxed],
+         [{ shown: true, at: TRUE }, false, 0],
+         'a star marks the true corner; no arrow, no boxed label');
+    const [yr, yg, yb] = rgbs(plot.other.fill)[0];
+    ok(yr > 200 && yg > 170 && yb < 120 && plot.other.strength === 1
+       && plot.other.edgeWidth >= 1
+       && contrast(rgbs(plot.other.fill)[0], rgbs(plot.other.edge)[0]) >= 3,
+       'other people\'s dots are a bright yellow with a contrasting edge;'
+         + ' got ' + JSON.stringify(plot.other));
+    same(new Set(plot.fills).size, 3,
+         'her dot, the others\' dots and the star are three different'
+           + ' colors; got ' + JSON.stringify(plot.fills));
+    same([plot.legend.shown, plot.legend.lines.map((l) => l.mark)],
+         [true, plot.fills],
+         'the legend shows the three marks, in the square\'s own colors');
+    ok(plot.legend.lines.every((l) => l.text !== '' && l.ink !== plot.red)
+       && new Set(plot.legend.lines.map((l) => l.text)).size === 3,
+       'each line of the legend has words of its own, not LLM-red; got '
+         + JSON.stringify(plot.legend.lines));
+    ok(!/\b(ring|corner|arrow)\b/i.test(plot.score),
+       'the reveal speaks of no ring, corner or arrow; got ' + plot.score);
     // [TRI] The case file below is collapsed, and says so with the
     // standard disclosure triangle, which turns when it opens.
     const tri = () => page.$eval('#after details > summary', (el) => {
@@ -921,6 +1372,8 @@ const others = [
                              'a returning guesser sees the answer');
     same([back.apai, back.bpai, back.rec], [72, 38, REC.earlier],
          'the returning guesser\'s dot and status come from the record');
+    same(back.snym, { shown: true, disabled: true, value: 'Trixie' },
+         'the grayed name field shows the name on record');
     same(await firstPersons(page), [],
          'no first-person pronoun in the line about an earlier visit');
     same(posts(world).length, 1, 'returning sends no second POST');
@@ -930,8 +1383,10 @@ const others = [
     // Expectata: the sheet is the only memory. She is a stranger
     //   again: answer hidden, lock button back.
     world.gas.__ss.sheets.guesses.cells.pop();
+    const asks = gets(world).length;
     await page.reload({ waitUntil: 'load' });
-    await until(page, (z) => /\b3\b/.test(z.count), 'three guesses again');
+    await until(page, () => gets(world).length > asks,
+                'the page asks the API for the guesses again');
     const anew = await never(page, (z) => z.reveal,
       'with her row deleted, the answer is hidden again');
     same(anew.lock, { shown: true, disabled: true },
@@ -1098,9 +1553,15 @@ const others = [
     await page.click('#gShow');
     const t = await until(page, (z) => z.reveal, 'the offer reveals');
     same(t.rec, REC.none, 'the guess was not recorded');
-    ok(t.tally !== null && t.tally !== '' && t.names.length === 0,
+    same(await page.evaluate(() => {
+      const notice = document.querySelector('#tally > p');
+      return [getComputedStyle(notice).color
+                === getComputedStyle(document.getElementById('how')).color,
+              notice.querySelectorAll('.llm').length];
+    }), [false, 0], 'the notice above the table is not LLM-red');
+    ok(t.summary !== null && t.summary !== '' && t.names.length === 0,
        'the tally says the guesses can\'t be loaded; got '
-         + JSON.stringify(t.tally));
+         + JSON.stringify(t.summary));
     same(await firstPersons(page), [],
          'no first-person pronoun in the lines about an unrecorded guess'
            + ' and unloadable guesses');
@@ -1124,6 +1585,200 @@ const others = [
     same([s.rec, s.names.length], [REC.recorded, 4],
          'the tally comes from the save\'s reply');
     closeOut(world, 'a failed opening GET');
+    await page.close();
+  }
+
+  // [POL] Polling, tauction's way. In these quals the page's poll
+  // period is squeezed to a tenth of a second (world.tick).
+  const zed = { dvid: uuid(9), snym: 'Zed', apai: 30, bpai: 80 };
+  // Trixie guesses in a world where three others have, and stays on
+  // the revealed page
+  const revealed = async (world) => {
+    seed(world, others);
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await lockIn(page);
+    await until(page, (z) => z.reveal && z.names.length === 4,
+                'the save reveals four guesses');
+    await still(page);
+    return page;
+  };
+  // the tab is hidden behind another, or brought back into view
+  const see = (page, state) => page.evaluate((st) => {
+    Object.defineProperty(document, 'visibilityState',
+                          { configurable: true, get: () => st });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+
+  {
+    // Replicata: Laurie, Gabe and Danny have guessed. Trixie guesses,
+    //   stays on the revealed page, and sorts the table by name. Then
+    //   Zed, somewhere else, guesses.
+    // Expectata: from the reveal on, the page takes the sheet's pulse
+    //   every POLL_MS: it asks the sheet's public CSV face for the
+    //   count of guesses. While that count matches the guesses in
+    //   hand, the API is left alone. When Zed's guess changes it, the
+    //   page reads the API once, and his row and his dot appear, with
+    //   the table still sorted by name and the heading she clicked
+    //   still in focus.
+    const world = makeWorld();
+    world.tick = 100;
+    const page = await revealed(world);
+    await until(page, () => world.pulses.length >= 3,
+                'the revealed page takes the pulse again and again');
+    const asked = new URL(world.pulses[0]);
+    same([asked.origin + asked.pathname, Object.fromEntries(asked.searchParams)],
+         ['https://docs.google.com/spreadsheets/d/' + SHEET + '/gviz/tq',
+          { tqx: 'out:csv', sheet: 'guesses', headers: '1',
+            tq: 'select count(A)' }],
+         'the pulse asks the sheet\'s CSV face for the count of guesses');
+    same(new Set(world.pulses).size, 1, 'every pulse asks the same thing');
+    same(gets(world).length, 1, 'a matching count leaves the API alone');
+    await page.click('#tally thead th:first-child button');
+    seed(world, [zed]);
+    const s = await until(page, (z) => z.names.length === 5,
+                          'Zed\'s guess arrives on its own');
+    same([s.names, s.otherDots, s.heads[0][1]],
+         [['Danny', 'Gabe', 'Laurie', 'Trixie', 'Zed'], 4, 'ascending'],
+         'his row and his dot are in, and the table is still sorted by name');
+    same([s.summary, s.foot.length], ['', 1],
+         'still no words above the table, and one average row under it');
+    same(await page.evaluate(() => document.activeElement
+      === document.querySelector('#tally thead th button')), true,
+         'the heading she clicked is still in focus');
+    const taken = world.pulses.length;
+    await until(page, () => world.pulses.length >= taken + 3,
+                'the pulse goes on');
+    same(gets(world).length, 2, 'one API read for the news, none after it');
+    closeOut(world, 'news of a new guess');
+    await page.close();
+  }
+
+  {
+    // Replicata: Trixie, on the revealed page, switches to another
+    //   tab. Zed guesses. She comes back.
+    // Expectata: a hidden tab takes no pulse and hears no news. Back
+    //   in view, it catches up.
+    const world = makeWorld();
+    world.tick = 100;
+    const page = await revealed(world);
+    await until(page, () => world.pulses.length >= 1, 'a pulse in view');
+    await see(page, 'hidden');
+    // (a pulse already on its way may still land)
+    await new Promise((r) => setTimeout(r, 150));
+    const taken = world.pulses.length;
+    seed(world, [zed]);
+    await never(page, (z) => z.names.length !== 4,
+                'a hidden tab hears no news');
+    same(world.pulses.length, taken, 'a hidden tab takes no pulse');
+    await see(page, 'visible');
+    await until(page, (z) => z.names.length === 5,
+                'back in view, the page catches up');
+    closeOut(world, 'a hidden tab');
+    await page.close();
+  }
+
+  {
+    // Replicata: the same, where the poll period is a whole minute, so
+    //   that no tick falls inside the qual.
+    // Expectata: coming back to the tab looks for news at once,
+    //   without waiting for the next tick.
+    const world = makeWorld();
+    world.tick = 60000;
+    const page = await revealed(world);
+    await see(page, 'hidden');
+    seed(world, [zed]);
+    same(world.pulses, [], 'no tick has come');
+    await see(page, 'visible');
+    await until(page, (z) => z.names.length === 5,
+                'coming back to the tab looks for news at once');
+    same(world.pulses.length, 1, 'with one pulse');
+    closeOut(world, 'coming back to a tab');
+    await page.close();
+  }
+
+  for (const weather of ['unshared', 'down']) {
+    // Replicata: the sheet's CSV face won't give a pulse: it answers
+    //   401 with a login page (a sheet shared with nobody, as curl
+    //   sees it), or the fetch fails (a dead wire, and also how a
+    //   browser sees an unshared sheet). Trixie is on the revealed
+    //   page, and Zed guesses.
+    // Expectata: that is weather. The page stays as it was, nothing
+    //   throws, the console gets the diagnostic, and the page keeps
+    //   trying. A failed pulse is never followed by an API read: that
+    //   would spend the quota the pulse exists to save.
+    const world = makeWorld();
+    world.tick = 100;
+    world.net.PULSE = weather;
+    const page = await revealed(world);
+    await until(page, () => world.pulses.length >= 3,
+                'the page keeps taking the pulse');
+    seed(world, [zed]);
+    const s = await never(page, (z) => z.names.length !== 4 || !z.reveal,
+                          'without a pulse there is no news');
+    same([s.names.length, gets(world).length], [4, 1],
+         'a failed pulse is not followed by an API read');
+    ok(world.warnings.length > 0 && world.warnings.every((w) => /pulse|fetch/i.test(w))
+       && (weather !== 'unshared' || /401/.test(world.warnings[0])),
+       'the console gets the diagnostic; got '
+         + JSON.stringify(world.warnings.slice(0, 2)));
+    closeOut(world, 'no pulse (' + weather + ')');
+    await page.close();
+  }
+
+  {
+    // Replicata: Trixie is on the revealed page and Zed guesses, but
+    //   Google's relay bounces the page's API reads for a while.
+    // Expectata: weather again: the page stays as it was and asks
+    //   again on each tick. The first read that works brings the news.
+    const world = makeWorld();
+    world.tick = 100;
+    const page = await revealed(world);
+    world.net.GET = 'bounce';
+    seed(world, [zed]);
+    await until(page, () => gets(world).length >= 3,
+                'the page asks the API again on each tick');
+    const s = await snap(page);
+    same([s.names.length, s.reveal], [4, true], 'a bounced read changes nothing');
+    world.net.GET = 'ok';
+    await until(page, (z) => z.names.length === 5,
+                'the first read that works brings the news');
+    closeOut(world, 'a bounced poll');
+    await page.close();
+  }
+
+  {
+    // Replicata: nobody has guessed. The wire to the API is dead when
+    //   a stranger opens the page, locks in, and asks to see the
+    //   answer anyway. Then the wire comes back, and Zed guesses.
+    // Expectata: the revealed page, which said that the guesses can't
+    //   be loaded, stops saying so as soon as a read works (the table
+    //   is empty: nobody is on record). Then Zed's row and dot arrive.
+    const world = makeWorld();
+    world.tick = 100;
+    world.gas.doGet({ parameter: {} });  // (the sheet has its empty tab)
+    world.net.GET = 'down';
+    world.net.POST = 'down';
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'a stranger');
+    await lockIn(page);
+    await until(page, (z) => z.fail, 'a dead wire says so');
+    await page.click('#gShow');
+    const t = await until(page, (z) => z.reveal, 'the offer reveals');
+    ok(t.summary !== '' && t.names.length === 0,
+       'the tally says the guesses can\'t be loaded; got '
+         + JSON.stringify(t.summary));
+    world.net.GET = 'ok';
+    const u = await until(page, (z) => z.summary === '',
+      'once a read works, the page stops saying so');
+    same([u.names, u.foot], [[], []],
+         'nobody is on record, so the table is empty and has no average');
+    seed(world, [zed]);
+    await until(page, (z) => z.names.length === 1 && z.otherDots === 1,
+                'then Zed\'s guess arrives');
+    closeOut(world, 'a failed opening read heals');
     await page.close();
   }
 
@@ -1165,7 +1820,8 @@ const others = [
     await aim(page, 72, 38);
     const long = 'abcdefghij'.repeat(5).slice(0, 45);
     await page.type('#snym', long);
-    await lockIn(page);
+    // (Enter in the name field submits, as in any form)
+    await page.keyboard.press('Enter');
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     same([s.rec, sheetRows(world)[0][1]], [REC.recorded,
          long.slice(0, SNYM_MAX)], 'the longest legal name is recorded');
@@ -1195,10 +1851,10 @@ const others = [
     //   the right way by a hair on both poems, one leaning the wrong
     //   way by a hair, one exactly wrong. A stranger leans the right
     //   way by ten points on both, and reads the tally.
-    // Expectata: a score is the Brier score scaled and flipped, so the
-    //   exactly right guess scores 100 and 50% on both poems would
-    //   score 0. The hairs score 4 and -4, the stranger 36, and the
-    //   exactly wrong guess -300. Best score first.
+    // Expectata: [ACC] the exactly right guess earns 1000 accuracy
+    //   points and 50% on both poems would earn 0. The hairs earn 40
+    //   and -40, the stranger 360, and the exactly wrong guess -3000.
+    //   Most points first. The average guess is scored the same way.
     const world = makeWorld();
     const lean = (d) => ({ apai: KEY.ai === 'A' ? 50 + d : 50 - d,
                            bpai: KEY.ai === 'B' ? 50 + d : 50 - d });
@@ -1211,16 +1867,17 @@ const others = [
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     same(s.names.map((snym, i) => [snym, s.scores[i]]),
-         [['exactly right', 100], ['a stranger', 36], ['a hair right', 4],
-          ['a hair wrong', -4], ['exactly wrong', -300]],
-         'scores run from 100 for exactly right, through 0, to -300');
-    same(s.myScore, 36, 'the reveal states the stranger\'s score');
-    // ...and the tally's summary states the average guess the same way
-    // as any one guess.
+         [['exactly right', 1000], ['a stranger', 360], ['a hair right', 40],
+          ['a hair wrong', -40], ['exactly wrong', -3000]],
+         'scores run from 1000 for exactly right, through 0, to -3000');
+    same(s.myScore, 360, 'the reveal states the stranger\'s score');
+    // ...and the average row gives the average guess and its score.
     const five = [50, 1, -1, -50, 10].map(lean);
-    const avg = (f) => Math.round(five.reduce((t, g) => t + g[f], 0) / 5);
-    same(s.average.map(reads), [call(avg('apai')), call(avg('bpai'))],
-         'the average guess reads as a verdict and a certainty per poem');
+    const mean = (f) => Math.round(five.reduce((t, g) => t + g[f], 0) / 5);
+    const avg = { apai: mean('apai'), bpai: mean('bpai') };
+    same([told(s.foot[0]), Number(s.foot[0][5])], [due(avg), accuracy(avg)],
+         'the average row gives the average guess and its score; got '
+           + JSON.stringify(s.foot[0]));
     closeOut(world, 'the score\'s scale');
     await page.close();
   }
@@ -1228,8 +1885,8 @@ const others = [
   {
     // Replicata: a stranger pushes the dot all the way into the true
     //   corner with the arrow keys, and locks in.
-    // Expectata: the true corner's label is marked out as the answer,
-    //   and there is no arrow, the dot being already there.
+    // Expectata: the star lands on the dot, painted over it, for a
+    //   score of 1000.
     const world = makeWorld();
     const page = await openPage(world, await profile());
     for (let i = 0; i < 6; i++) {
@@ -1239,13 +1896,17 @@ const others = [
     await page.type('#snym', 'a seer');
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
-    same([s.apai, s.bpai, s.myScore],
-         [KEY.ai === 'A' ? 100 : 0, KEY.ai === 'B' ? 100 : 0, 100],
-         'the dot is in the true corner, for a score of 100');
-    same(await page.evaluate(() => [
-      document.querySelectorAll('#pad .corner.true').length,
-      document.getElementById('arrow').getClientRects().length]), [1, 0],
-      'the answer is marked and no arrow is drawn');
+    same([s.apai, s.bpai, s.myScore], [...TRUE, 1000],
+         'the dot is in the true corner, for a score of 1000');
+    same(await page.evaluate(() => {
+      const star = document.getElementById('star');
+      const dot = document.getElementById('dot');
+      return [star.getClientRects().length > 0,
+              [star.style.left, star.style.bottom].join() === [dot.style.left,
+                dot.style.bottom].join(),
+              !!(dot.compareDocumentPosition(star)
+                 & Node.DOCUMENT_POSITION_FOLLOWING)];
+    }), [true, true, true], 'the star sits on the dot, painted over it');
     closeOut(world, 'a guess already at the answer');
     await page.close();
   }
@@ -1281,8 +1942,8 @@ const others = [
          + JSON.stringify(look));
     await Promise.all([page.waitForNavigation({ waitUntil: 'load' }),
                        page.click('#anew')]);
-    const anew = await until(page, (z) => /\b1\b/.test(z.count),
-                             'the page reloads, one guess on record');
+    const anew = await never(page, (z) => z.reveal,
+      'the page reloads as for a stranger, no answer showing');
     ok(DVID_RE.test(anew.dvid) && anew.dvid !== hers.dvid,
        'the browser has a new dvid; got ' + anew.dvid);
     same([anew.reveal, anew.lock], [false, { shown: true, disabled: true }],
@@ -1364,31 +2025,29 @@ const others = [
     //   line under the Turing quotation, the name field's placeholder,
     //   the lock button's label,
     //   the line under the button about what locking in means, the
-    //   hint to type a name, the notice that a guess is being recorded,
-    //   and the sentence shown when a save fails.
+    //   hint about a poem left on the fence,
+    //   the notice that a guess is being recorded, the sentence shown
+    //   when a save fails, and the line saying a guess wasn't recorded.
     // Expectata: none of those is red, and neither is a name the
-    //   visitor types. What an LLM wrote still is: the hint about a
-    //   poem left on the fence, the count of guessers, and the
-    //   diagnostic inside the failure sentence.
+    //   visitor types. What an LLM wrote still is: the diagnostic
+    //   inside the failure sentence.
     const world = makeWorld();
     seed(world, others);
     const page = await openPage(world, await profile());
-    await until(page, (z) => /\b3\b/.test(z.count), 'three earlier guesses');
     const hues = () => page.evaluate(() => {
       const $ = (i) => document.getElementById(i);
       const hue = (el, pseudo) => getComputedStyle(el, pseudo).color;
       const diag = $('why').querySelector('.llm');
-      return { red: hue(document.querySelector('footer .llm')),  // an LLM's line
+      return { red: window.llmReds()[1],  // an LLM's red, on the desk
                lock: hue($('lock')),
                placeholder: hue($('snym'), '::placeholder'),
                typed: hue($('snym')), consent: hue($('consent')),
-               count: hue($('count')), hint: hue($('hint')),
+               hint: hue($('hint')),
                why: hue($('why')),
                cite: hue(document.querySelector('.epi cite')),
                diag: diag ? { hue: hue(diag), text: diag.textContent } : null };
     });
     let c = await hues();
-    same(c.count, c.red, 'the count of guessers is LLM-red');
     ok(c.cite !== c.red, 'the line under the Turing quotation is not'
        + ' LLM-red; got ' + c.cite);
     ok(c.lock !== c.red, 'the lock button\'s label is not LLM-red; got '
@@ -1398,18 +2057,13 @@ const others = [
     ok(c.consent !== c.red, 'the consent line is not LLM-red; got '
        + c.consent);
     // one arrow key leans poem A and leaves poem B on the fence: the
-    // hint is about that, and an LLM's
+    // hint is about that
     await press(page, 'ArrowRight');
     c = await hues();
     ok((await snap(page)).hint !== '', 'a poem left on the fence gets a hint');
-    same(c.hint, c.red, 'the hint about a poem on the fence is LLM-red');
-    // the dot leans but there is no name: the hint is about the name
+    ok(c.hint !== c.red, 'the hint about a poem on the fence is not LLM-red;'
+       + ' got ' + c.hint);
     await aim(page, 72, 38);
-    c = await hues();
-    ok((await snap(page)).hint !== '', 'a leaning dot with no name shows'
-       + ' a hint');
-    ok(c.hint !== c.red, 'the hint to type a name is not LLM-red; got '
-       + c.hint);
     await page.type('#snym', 'Trixie');
     c = await hues();
     ok(c.typed !== c.red, 'a typed name is not LLM-red; got ' + c.typed);
@@ -1445,7 +2099,18 @@ const others = [
                score: hue(score), scoreSays: plain.map((n) => n.textContent),
                lean: hue(score.querySelector('.llm')),
                wipe: hue(document.getElementById('anew')),
-               footRed: hue(document.querySelector('footer .llm')) };
+               rec: [document.getElementById('rec').textContent,
+                     hue(document.getElementById('rec'))],
+               // the paragraph that opens the after-matter, and any of
+               // an LLM's words that it quotes
+               intro: (() => {
+                 const block = document.querySelector('#after .note');
+                 return { heading: hue(block.querySelector('h2')),
+                          words: hue(block.querySelector('p')),
+                          quoted: [...block.querySelectorAll('.llm')].map(hue) };
+               })(),
+               legend: [...document.querySelectorAll('#legend li')].map(hue),
+               footRed: window.llmReds()[1] };
     });
     ok(after.score !== after.red && after.scoreSays.length === 1
        && /-?\d+/.test(after.scoreSays[0]),
@@ -1454,6 +2119,18 @@ const others = [
     same(after.lean, after.red, 'the sentence about leaning is LLM-red');
     ok(after.wipe !== after.footRed,
        'the device-wiping control is not LLM-red; got ' + after.wipe);
+    ok(after.rec[0] === REC.none && after.rec[1] !== after.red,
+       'the line saying the guess wasn\'t recorded is not LLM-red; got '
+         + JSON.stringify(after.rec));
+    // dreev's own introduction to the after-matter is not red; words
+    // of Claude's that it quotes are
+    ok(after.intro.heading !== after.red && after.intro.words !== after.red
+       && after.intro.quoted.every((h) => h === after.red),
+       'the introduction to the after-matter is not LLM-red, except what it'
+         + ' quotes from Claude; got ' + JSON.stringify(after.intro));
+    ok(after.legend.length === 3
+       && after.legend.every((h) => h !== after.footRed && h !== after.red),
+       'the legend is not LLM-red; got ' + JSON.stringify(after.legend));
     closeOut(world, 'the colors');
     await page.close();
   }
@@ -1464,6 +2141,7 @@ const others = [
     // Expectata: nothing overflows sideways; the name field and the
     //   lock button fit across the screen; a tap places the dot.
     const world = makeWorld();
+    seed(world, others);
     const page = await openPage(world, await profile(), PHONE);
     await page.$eval('#lock', (el) => el.scrollIntoView({ block: 'center' }));
     const m = await page.evaluate(() => {
@@ -1473,6 +2151,10 @@ const others = [
                snym: [r('snym').left, r('snym').right],
                lock: [r('lock').left, r('lock').right] };
     });
+    same(await page.evaluate(() => [...document.querySelectorAll('.xax, .yax')]
+      .map((el) => el.getBoundingClientRect())
+      .map((r) => r.left >= 0 && r.right <= window.innerWidth && r.width > 0)),
+         [true, true], 'both axis labels are on the screen on a phone');
     ok(m.page <= m.view, 'no sideways overflow on a phone; got '
        + JSON.stringify(m));
     ok(m.snym[0] >= 0 && m.snym[1] <= m.view && m.lock[0] >= 0
@@ -1490,6 +2172,42 @@ const others = [
     await page.type('#snym', 'Trixie');
     await page.$eval('#lock', (el) => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: path.join(SHOTS, 'phone-ask.png') });
+    // ...then locks in and reads the table of guesses.
+    // Expectata: still nothing overflows sideways: the table fits the
+    //   screen, or scrolls inside its own box.
+    await lockIn(page);
+    await until(page, (z) => z.reveal && z.names.length === 4,
+                'the save reveals the table');
+    // (measured once the seal has been stamped: mid-stamp it is drawn
+    // larger than life, past the edge of the screen)
+    const w = await page.evaluate(async () => {
+      await Promise.all(document.getAnimations().map((a) => a.finished));
+      const table = document.querySelector('#tally table');
+      table.scrollIntoView({ block: 'start' });
+      const t = table.getBoundingClientRect();
+      return { page: document.documentElement.scrollWidth,
+               view: window.innerWidth, table: [t.left, t.right],
+               scrolls: getComputedStyle(table.parentElement).overflowX };
+    });
+    ok(w.page <= w.view && (w.table[1] <= w.view || w.scrolls === 'auto'),
+       'the table fits a phone, or scrolls inside its own box; got '
+         + JSON.stringify(w));
+    // ...and scrolls the table sideways as far as it goes.
+    // Expectata: the names stay in view, so every cell still has its
+    //   row's name beside it.
+    const kept = await page.evaluate(() => {
+      const box = document.querySelector('#tally table').parentElement;
+      box.scrollLeft = box.scrollWidth;
+      const edge = box.getBoundingClientRect();
+      return { scrolled: box.scrollLeft, box: [edge.left, edge.right],
+               names: [...document.querySelectorAll('#tally tbody tr')]
+                 .map((tr) => tr.cells[0].getBoundingClientRect())
+                 .map((r) => [r.left, r.right]) };
+    });
+    ok(kept.names.every(([l, r]) => l >= kept.box[0] - 1 && r <= kept.box[1]),
+       'the names stay in view when the table is scrolled sideways; got '
+         + JSON.stringify(kept));
+    await page.screenshot({ path: path.join(SHOTS, 'phone-revealed.png') });
     closeOut(world, 'a phone');
     await page.close();
   }

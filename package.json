@@ -2,7 +2,7 @@
   "name": "tricksy",
   "private": true,
   "scripts": {
-    "quals": "node quals/gas-quals.js && node quals/page-quals.js",
+    "quals": "node quals/gas-quals.js && node quals/page-quals.js && node quals/pics-quals.js",
     "deploy": "node deploy.js",
     "pics": "node pics.js"
   },

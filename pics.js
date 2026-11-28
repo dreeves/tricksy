@@ -3,9 +3,12 @@
 //                         first sees it, 1200x630
 //   apple-touch-icon.png  favicon.svg at 180x180, on the desk color
 //   favicon.ico           favicon.svg at 32x32, wrapped as an .ico
-// Rerun after changing the slider's look or favicon.svg.
+// Rerun after changing the slider's look or favicon.svg. A qual
+// (quals/pics-quals.js) draws them afresh into a scratch folder and
+// fails when the committed ones differ.
 //
 // Run: npm run pics   (needs Chrome, and the network for the page's fonts)
+//  or: node pics.js <folder>   to draw them somewhere else
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
@@ -13,23 +16,33 @@ const path = require('path');
 const puppeteer = require('puppeteer-core');
 
 const at = (name) => path.join(__dirname, name);
+// where the pictures go: the folder named on the command line, or here
+const OUT = path.resolve(process.argv[2] || __dirname);
+const out = (name) => path.join(OUT, name);
 const SITE = 'https://tricksy.dreev.es/';
 const CHROME = require('./chrome');
-// Link previews are cut to 1200x630. The page is drawn at SCALE device
-// pixels per CSS pixel so the slider fills that frame.
-const [W, H, SCALE] = [1200, 630, 1.1];
+// Link previews are cut to 1200x630. The page is drawn one device
+// pixel to the CSS pixel, and the frame is cut on whole pixels, so the
+// picture is the page's own pixels with nothing resampled.
+const [W, H] = [1200, 630];
 
 (async () => {
+  // (no GPU: on the GPU a pixel here and there differs by one level
+  // from run to run. Drawn in software, the same page comes out the
+  // same, byte for byte, about thirty-nine times in forty; the
+  // pictures' qual allows for the fortieth)
   const browser = await puppeteer.launch({ executablePath: CHROME,
-                                           headless: true });
+    headless: true, args: ['--disable-gpu'] });
 
   // --- preview.png: the real page, with the API answered locally by
   // "nobody has guessed", so the slider is in its untouched state
   const page = await browser.newPage();
   // (a viewport is whole CSS pixels; the frame below is cut exactly)
-  await page.setViewport({ width: Math.ceil(W / SCALE),
-                           height: Math.ceil(H / SCALE),
-                           deviceScaleFactor: SCALE });
+  await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
+  // (no motion: the untouched dot pulses, and a picture of it should
+  // come out the same every time)
+  await page.emulateMediaFeatures(
+    [{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const url = req.url();
@@ -48,23 +61,22 @@ const [W, H, SCALE] = [1200, 630, 1.1];
   });
   await page.goto(SITE, { waitUntil: 'networkidle0' });
   await page.evaluate(() => document.fonts.ready);
-  // center the slider and the two sentences under it, clear away what
-  // sits above and below, then frame them
+  // clear away what sits above and below the slider and its two
+  // sentences, then frame them
   await page.addStyleTag({ content:
-    '.plot,.read{margin-left:auto;margin-right:auto}'
-    + '.read{width:min(340px,100%)}'
-    + '.spread,.lockrow,#state{visibility:hidden}' });
+    '.spread,.lockrow,#state{visibility:hidden}' });
   const frame = await page.evaluate((w, h) => {
     const box = (sel) => document.querySelector(sel).getBoundingClientRect();
     const top = box('.plot').top + window.scrollY;
     const bottom = box('.read').bottom + window.scrollY;
     const mid = box('.plot').left + box('.plot').width / 2;
-    return { x: mid - w / 2, y: (top + bottom) / 2 - h / 2, width: w,
+    return { x: Math.round(mid - w / 2),
+             y: Math.round((top + bottom) / 2 - h / 2), width: w,
              height: h, tall: bottom - top };
-  }, W / SCALE, H / SCALE);
-  assert(frame.tall <= H / SCALE && frame.x >= 0 && frame.y >= 0,
+  }, W, H);
+  assert(frame.tall <= H && frame.x >= 0 && frame.y >= 0,
          'the slider fits the frame: ' + JSON.stringify(frame));
-  await page.screenshot({ path: at('preview.png'), clip: {
+  await page.screenshot({ path: out('preview.png'), clip: {
     x: frame.x, y: frame.y, width: frame.width, height: frame.height } });
   // the desk color, read off the page for the Apple touch icon below
   const desk = await page.evaluate(
@@ -87,7 +99,7 @@ const [W, H, SCALE] = [1200, 630, 1.1];
     return Buffer.from(png);
   };
   // (iOS paints transparency black, so its icon gets the desk color)
-  fs.writeFileSync(at('apple-touch-icon.png'), await cut(180, desk));
+  fs.writeFileSync(out('apple-touch-icon.png'), await cut(180, desk));
   // An .ico is a 6-byte header, one 16-byte directory entry per image,
   // then the images; a PNG is a legal image.
   const png32 = await cut(32, 'transparent');
@@ -100,8 +112,8 @@ const [W, H, SCALE] = [1200, 630, 1.1];
   ico.writeUInt16LE(32, 12);           // bits per pixel
   ico.writeUInt32LE(png32.length, 14); // image size
   ico.writeUInt32LE(22, 18);           // image offset
-  fs.writeFileSync(at('favicon.ico'), Buffer.concat([ico, png32]));
+  fs.writeFileSync(out('favicon.ico'), Buffer.concat([ico, png32]));
 
   await browser.close();
-  console.log('drew preview.png, apple-touch-icon.png, favicon.ico');
+  console.log('drew preview.png, apple-touch-icon.png, favicon.ico in ' + OUT);
 })().catch((err) => { console.error(err); process.exit(1); });

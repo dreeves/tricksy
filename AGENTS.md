@@ -51,14 +51,17 @@ through a small Apps Script web app
 artifact "A Tricksy Turing Test", whose data store this replaces.
 
 - Sheet: <https://docs.google.com/spreadsheets/d/12iPdJs573dy6AQeXmAu6_Csf5HJaGRF1u5KQNUqbduw>,
-  owned by dreeves@gmail.com and shared with nobody. Tab `guesses`,
+  owned by dreeves@gmail.com. Tab `guesses`,
   columns `dvid, snym, apai, bpai, tini`
-  (defined atop Code.gs).
+  (defined atop Code.gs). The page's polling works only while the
+  Sheet is shared as "Anyone with the link: Viewer" (see Polling), as
+  it has been since 2026-11-28.
 - Script: <https://script.google.com/d/1nUqih3q2hWSzTzEnARX7q211E6bYbW3Gh_XKnZUQNJ_8PM7YAEEnnAO5/edit>,
   bound to that sheet. Its one OAuth scope is "this spreadsheet only".
 - API: the `API` constant in index.html. GET lists every guess. POST
   records one and replies with the list. First write per browser id
-  wins.
+  wins. The `SHEET` constant beside it is the Sheet's id, for the
+  pulse.
 
 Prior art: ~/lab/tauction is the same architecture at ten times the
 size. Its AGENTS.md holds measured Apps Script latency ("THE /EXEC
@@ -76,7 +79,7 @@ TAX") and an appendix on making a Sheet writable from a static site.
 
 ## Quals
 
-`npm run quals` runs two suites, neither of which touches the network:
+`npm run quals` runs three suites. The first two touch no network:
 
 - [quals/gas-quals.js](quals/gas-quals.js): the real Code.gs on an
   in-memory fake spreadsheet ([quals/fake-gas.js](quals/fake-gas.js)).
@@ -84,12 +87,19 @@ TAX") and an appendix on making a Sheet writable from a static site.
   headless Chrome at its real URL, with API requests answered by the
   real Code.gs on the fake. Screenshots land in quals/screenshots/.
   It and pics.js find Chrome through [chrome.js](chrome.js).
+- [quals/pics-quals.js](quals/pics-quals.js): redraws the pictures
+  (see Pictures) and fails when the committed ones differ. It needs
+  the network, for the page's fonts.
 
 The page quals don't pin copy. They read `REC` and the answer key out
 of index.html and otherwise assert on structure, so copy edits don't
 break them. The exceptions are functional words: the verdict ("AI",
-"human") and the certainty in the two sentences under the square, and
-the same two words in the corner labels.
+"human") and the certainty in the two sentences under the square and
+in the table's cells, and the same two words in the corner labels.
+
+The quals about polling squeeze the page's poll period to a tenth of a
+second (`world.tick`), and answer the pulse from the fake spreadsheet
+in the shapes listed under Polling.
 
 ## Schema changes
 
@@ -99,6 +109,14 @@ change the columns: delete the `guesses` tab in the Sheet (or rename
 it, to keep the rows), then `npm run deploy`. The deploy's live smoke
 is the request that builds the fresh tab. In the other order the smoke
 fails with the drift message until the old tab is gone.
+
+Generalizing the columns to any number of poems (README, [GEN]) is
+shelved as of 2026-11-28. It can be done later without loss: each row
+already holds who (`dvid`, `snym`), when (`tini`) and the two chances,
+and implies the rest, namely that both chances are about this pair of
+poems, shown together. That holds only while the tab is used for this
+pair alone. Before the page shows different poems, rename the tab, so
+that old and new rows never mix.
 
 ## Measured against the live deployment (2026-11-27)
 
@@ -110,6 +128,12 @@ fails with the drift message until the old tab is gone.
 - Headless Chrome at the page's real origin completed a guess end to
   end against the live API: no CORS preflight, 2.4 s from click to
   reveal.
+- 2026-11-28, with the Sheet shared and holding 7 guesses: headless
+  Chrome ran the working-tree page at its real origin against the real
+  CSV face (the API was faked, so nothing real was read or written).
+  Holding 7 guesses, it took 8 pulses (HTTP 200) and read the API 0
+  times. Holding 6, it read the API once per tick. No warnings, no
+  page errors.
 
 ## How rule 15 (git off my lawn) is enforced
 
@@ -130,57 +154,91 @@ Neither sees git run from inside another program (a script, `gh`).
 
 The page promises that text outside the poems is human-written unless
 it is red. Red is the `llm` class. Copy dreev supplies verbatim is
-human-written and gets no `llm` class. Where one element shows strings
-of both kinds, authorship travels with the string: each hint in
-`gate()` is paired with a boolean, and `red()` wraps the LLM-written
-parts of a mixed line (the diagnostic inside the save-error sentence,
-the counts and separators around each guess in the tally). A guess as
-`says()` states it is in dreev's words, so it sits outside the red
-spans around it. The colors qual in
+human-written and gets no `llm` class. Where one element shows text of
+both kinds, `red()` or an `llm` span wraps only the LLM-written part:
+the diagnostic inside the save-error sentence, the diagnostic after
+the uncaught-error line, and the words of Claude's that dreev's
+introduction to the after-matter quotes. The sentences under the square, the
+hints by the button, the status lines at the reveal, the legend, and
+the table's headings and cells are dreev's words. The colors qual in
 [quals/page-quals.js](quals/page-quals.js) says which strings are
 whose.
+
+New LLM copy goes in as Latin with a TODO comment above it (rule 7),
+in red, for dreev to replace. When he has, the red comes off in the
+same change. None is waiting as of 2026-11-28. The square's label for
+screen readers cannot be red, so dreev marked it in words: it opens
+"Claude:".
+
+LLM-written text has no first-person pronouns: Claude is "Claude".
+Quotations and the poems are exempt. A qual scans the red text for
+them in every state of the page that shows any.
 
 ## Pictures
 
 `npm run pics` ([pics.js](pics.js)) redraws the three bitmaps the
 page's head points at: preview.png (the link preview: the real page's
-untouched slider, 1200x630) and, cut from
-[favicon.svg](favicon.svg), apple-touch-icon.png and favicon.ico.
-Rerun it after changing the slider's look or the favicon. It needs
-Chrome, and the network for the page's fonts.
+untouched slider, 1200x630, the page's own pixels with nothing
+resampled) and, cut from [favicon.svg](favicon.svg),
+apple-touch-icon.png and favicon.ico. `node pics.js <folder>` draws
+them elsewhere. It needs Chrome, and the network for the page's fonts.
 
-## The score
+It draws without the GPU and without motion, so the same page comes
+out the same, byte for byte, about thirty-nine times in forty (3 of
+some 110 drawings differed at a few text edges; the cause was not
+found). The pictures qual therefore draws up to three times and takes
+one matching drawing as proof. When it fails: `npm run pics`, look,
+commit.
 
-People are shown their "accuracy score" (`accuracy` in the code), not
-the raw Brier score B: 100(1 - 4B), rounded. A perfect guess scores
-100, 50% on both poems would score 0, and a guess worse than a coin
-flip goes negative, down to -300.
+## Accuracy points
+
+People are shown accuracy points (`accuracy` in the code): 1000 minus
+a fifth of the two squared errors, each in whole percent, rounded.
+Exactly right earns 1000, 50% on both poems would earn 0, and exactly
+wrong earns -3000. It is ten times the README's S=100(1-4B), out of
+1000 so that nobody takes it for a percentage.
 
 ## The square
 
-- A guess is stated one way everywhere, by `says()`: "Poem A is AI
-  (with 72% certainty)", or "Poem A is 50/50" on the fence. Under the
-  square (where the sticky note covers the endings until the dot
-  moves), on every tally line, and for the average guess.
-- The corner labels sit inside the square. The rule for their
-  legibility: 4.5:1 contrast with the gradient behind them at its
-  least favorable point ([WebAIM](https://webaim.org/articles/contrast/)),
-  or a halo in a contrasting tone
-  ([EU data visualisation guide](https://data.europa.eu/apps/data-visualisation-guide/text-halos)).
-  A qual computes it in light and dark schemes.
+- The square and all that goes with it (legend, the two sentences,
+  name field, button) are one column, 440px at most, centered.
+- `lean(p)` says which way a chance leans: "ai", "hu", or "" on the
+  fence. The words for it hang off that: `SAYS` for the sentences,
+  `WORD` for the table.
+- Under the square a guess is two sentences, each `stem(poem)` plus
+  `ending(p)`: "Poem A is " and "AI (with 72% certainty)", the verdict
+  word in bold, or "50/50" on the fence. A sticky note covers the
+  endings until the dot moves. The note is for the eye: screen
+  readers skip it.
+- The corner labels sit inside the square, under the marks, big (24px
+  bold; 22px on a phone) and faint as a watermark ([COR], which dreev
+  then asked to be pushed further). Each grows stronger as the dot
+  nears its corner (`--near`), from `--faint` (.22) up to full; at
+  rest, with the dot in the middle, it is at about 42%. At full
+  strength a label is legible: 3:1 contrast, WCAG's measure for large
+  text
+  ([WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)),
+  judged at the least favorable point of the gradient behind it
+  ([WebAIM](https://webaim.org/articles/contrast/)). A qual checks
+  that in each corner, in both schemes. At rest the labels are under
+  that line on purpose: about 2:1 on the mid-tones.
 - Two dashed lines mark 50% on each axis, where the dot may not rest.
-- After the reveal, the true corner's label is boxed and an arrow runs
-  to it from the visitor's dot.
-- The sticky note is pinned between the first sentence's opening
-  words ("Poem A is ") and its ending, so it lies over both endings,
-  with room under it before the name field
-  (proximity: [NN/g](https://www.nngroup.com/articles/gestalt-proximity/)).
-
-## LLM-written text on the page
-
-It is red (see above) and it has no first-person pronouns: Claude is
-"Claude". Quotations and the poems are exempt. A qual scans the red
-text for them in every state of the page that shows any.
+- The axes are labeled in cartoon, after a sketch of dreev's: each
+  runs from a person, at the human end, to a robot, at the AI end,
+  with the poem's name in the middle and an arrow to each picture.
+  Poem A's lies under the square; poem B's is the same line stood up
+  against the square's left side, its pictures turned back upright.
+  They are for the eye (`aria-hidden`). On a screen under 540px wide
+  the square moves right to make room for poem B's.
+- The untouched dot asks to be dragged: a grab cursor, and a pulse
+  until it first moves (none under reduced motion).
+- After the reveal the square is a plot with three marks: the
+  visitor's dot, a yellow dot for each other person, and a star at the
+  true corner, painted over everything. A legend under the square
+  shows the three marks with dreev's words. There is no arrow and no
+  boxed label.
+- After the reveal the name field and the button stay, grayed (rule
+  9), and the field shows the name on record.
 
 ## Affordances
 
@@ -189,11 +247,89 @@ text for them in every state of the page that shows any.
 - The case file's heading keeps the browser's own disclosure triangle.
 - Everything that can take focus wears one focus ring, from one CSS
   rule. A qual tabs through the revealed page and compares.
+- Each of the table's headings carries a triangle: solid for the way
+  its column is sorted now, dimmed for the way a click would sort it.
+- The name field and Submit are a form, and the name is `required`
+  (with a `pattern` asking for one character that is not a space).
+  Submit is live once the dot leans on both poems, name or no name:
+  disabled buttons are best avoided
+  ([GOV.UK Design System](https://design-system.service.gov.uk/components/button/)).
+  Pressed without a name, the browser refuses the way browsers do: it
+  puts the cursor in the field
+  ([W3C's forms tutorial](https://www.w3.org/WAI/tutorials/forms/notifications/))
+  and says in its own words that the field is required. The page adds
+  no words: only a glow (CSS, `:user-invalid`) and one shake (none
+  under reduced motion). Enter in the field submits, as in any form.
 
 ## Failing loudly (rule 12)
 
 The page's script has no empty catch (a qual reads the source for
 one). Its early returns are state guards that real events reach (a
 press on the square after the reveal); a state that only a bug could
-reach is an assert. An uncaught error shows only in the console: the
-one failure the page itself reports is a failed save.
+reach is an assert. An uncaught error, or a rejected promise that
+nothing caught, shows in a line pinned to the top of the page as well
+as in the console. A failed look for news (see Polling) is the one
+failure that is quiet on purpose: a console warning and nothing else,
+as in tauction.
+
+## The table ([TAB])
+
+- `COLS` in index.html holds the columns: Name, then for each poem the
+  verdict ("AI" or "Human") and the certainty, then Accuracy Score. A
+  poem's two cells are tinted by the way that guess leaned: `--ai`
+  (red) or `--hu` (green), or not at all on the fence.
+- Each heading is a button. A click sorts by its column, ascending,
+  and a second click reverses that. Ties keep their order of arrival.
+  The table opens on the score, most points first. The sort lives in
+  one place, `aria-sort` on the heading
+  ([W3C's sortable table example](https://www.w3.org/WAI/ARIA/apg/patterns/table/examples/sortable-table/)),
+  and the triangles are CSS reading it.
+- The visitor's own row is marked `aria-current="true"`, and CSS
+  reading that rules it off in ink and sets it in bold. No words are
+  added to it.
+- Under the body, in the table's foot, the average guess as a row of
+  its own (named "Average guess", dreev's phrase), scored like any
+  guess: the averages are rounded to whole percent first. A poem that
+  averages exactly 50% gets an empty verdict cell and no tint.
+- Nothing is written above the table, unless the opening read failed
+  and no read has worked since: then a notice says so.
+- On a narrow screen the table scrolls sideways inside its own box,
+  and the Name column stays put.
+
+## Polling ([POL]), tauction's way
+
+- From the reveal on, a visible page looks for new guesses every
+  `POLL_MS` (5 s), and at once on coming back into view. Before the
+  reveal the page does not poll: nothing on it would change.
+- A look first takes the pulse: the count of guesses, read from the
+  Sheet's public CSV face
+  (`/gviz/tq?tqx=out:csv&sheet=guesses&headers=1&tq=select count(A)`),
+  which answers on the visitor's quota. Only a count different from
+  the one in hand spends an API read. tauction keeps a counter cell
+  (`wver`) for this. Here the count of rows is the counter, so Code.gs
+  is unchanged and nothing needed deploying.
+- A failed look is weather: a console warning and nothing on the page.
+  A failed pulse is never followed by an API read.
+- The pulse needs the Sheet shared as "Anyone with the link: Viewer".
+  Unshared, every pulse fails and the page never refreshes. Shared,
+  the whole spreadsheet is readable by anyone holding its id, which
+  the page carries. The `guesses` tab holds nothing the API doesn't
+  already list for anyone who asks.
+- Shapes pinned by curl on 2026-11-28: the heading alone
+  (`"count wver"` on tauction's sheet) when no row matches; the
+  heading, a newline and one quoted number otherwise (`"count dvid"`
+  and `"7"` on this Sheet once shared); HTTP 401 with an HTML login
+  page for an unshared sheet. All carry the asker's origin in
+  `access-control-allow-origin`. A browser asking for an unshared
+  sheet is instead redirected (302) to a login page and reports
+  "Failed to fetch".
+- Not built, by decision (2026-11-28): tauction's server-side cache of
+  the poll's answer. It answered the Sheets API's per-minute read
+  meter, which this Code.gs never touches (it reads through
+  SpreadsheetApp). The limit here is Apps Script's 30 simultaneous
+  executions per user
+  ([quotas](https://developers.google.com/apps-script/guides/services/quotas)):
+  each revealed, visible tab spends at most one read (1.5 to 1.8 s)
+  per 5 s, so trouble would start around 80 to 90 such tabs at once,
+  and then saves would fail too. That is an estimate, not a
+  measurement.
