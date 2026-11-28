@@ -5,9 +5,11 @@ The accuracy scores are `1000*(1-4*B)` where `B` is the Brier score.
 
 # Possible Next Tasks
 
-* [EMO] Stick-figure human and stick-figure robot instead of emojis?
+[none currently]
+
 
 Saving this webcopy for possible later use:
+
 One of these poems is AI-generated. Unless both are. Or neither are. 
 In fact, all four combinations are live possibilities: 
 human-AI, AI-human, AI-AI, human-human. 
