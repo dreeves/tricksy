@@ -673,24 +673,68 @@ const others = [
   }
 
   {
-    // Replicata: read the colors. The page promises that all text
-    //   outside the poems is human-written unless it is red.
-    // Expectata: the name field's placeholder (written by an LLM) is
-    //   the red of the other LLM text around it; a name typed into the
-    //   field (written by a human) is not.
+    // Replicata: read the colors as a stranger goes through the page.
+    //   The page promises that all text outside the poems is
+    //   human-written unless it is red. dreev wrote four of the strings
+    //   around the lock button himself: the name field's placeholder,
+    //   the line under the button about what locking in means, the
+    //   hint to type a name, and the sentence shown when a save fails.
+    // Expectata: none of those four is red, and neither is a name the
+    //   visitor types. What an LLM wrote still is: the lock button's
+    //   label, the hint about the dot, the count of guessers, the
+    //   saving notice that takes the consent line's place, and the
+    //   diagnostic inside the failure sentence.
     const world = makeWorld();
+    seed(world, others);
     const page = await openPage(world, await profile());
-    await page.type('#snym', 'Trixie');
-    const c = await page.evaluate(() => {
-      const el = document.getElementById('snym');
-      return { typed: getComputedStyle(el).color,
-               placeholder: getComputedStyle(el, '::placeholder').color,
-               llm: getComputedStyle(document.getElementById('hint')).color,
-               asked: el.placeholder };
+    await until(page, (z) => /\b3\b/.test(z.count), 'three earlier guesses');
+    const hues = () => page.evaluate(() => {
+      const $ = (i) => document.getElementById(i);
+      const hue = (el, pseudo) => getComputedStyle(el, pseudo).color;
+      const diag = $('why').querySelector('.llm');
+      return { red: hue($('lock')),  // the button's label is an LLM's
+               placeholder: hue($('snym'), '::placeholder'),
+               typed: hue($('snym')), consent: hue($('consent')),
+               count: hue($('count')), hint: hue($('hint')),
+               why: hue($('why')),
+               diag: diag ? { hue: hue(diag), text: diag.textContent } : null };
     });
-    ok(c.asked !== '', 'the name field says what it wants');
-    same(c.placeholder, c.llm, 'the placeholder is LLM-red');
-    ok(c.typed !== c.llm, 'a typed name is not LLM-red; got ' + c.typed);
+    // the dot sits mid-square: the hint is about the dot
+    let c = await hues();
+    ok((await snap(page)).hint !== '', 'a fresh page shows a hint');
+    same(c.hint, c.red, 'the hint about the dot is LLM-red');
+    same(c.count, c.red, 'the count of guessers is LLM-red');
+    ok(c.placeholder !== c.red, 'the placeholder is not LLM-red; got '
+       + c.placeholder);
+    ok(c.consent !== c.red, 'the consent line is not LLM-red; got '
+       + c.consent);
+    // the dot leans but there is no name: the hint is about the name
+    await aim(page, 72, 38);
+    c = await hues();
+    ok((await snap(page)).hint !== '', 'a leaning dot with no name shows'
+       + ' a hint');
+    ok(c.hint !== c.red, 'the hint to type a name is not LLM-red; got '
+       + c.hint);
+    await page.type('#snym', 'Trixie');
+    c = await hues();
+    ok(c.typed !== c.red, 'a typed name is not LLM-red; got ' + c.typed);
+    // locking in, with the reply held back: the saving notice
+    const asked = (await snap(page)).consent;
+    world.net.POST = 'bounce';
+    world.hold.POST = defer();
+    await lockIn(page);
+    await until(page, (z) => posts(world).length === 1
+                             && z.consent !== asked, 'a saving notice shows');
+    c = await hues();
+    same(c.consent, c.red, 'the saving notice is LLM-red');
+    // the save bounces: the failure sentence and its diagnostic
+    world.hold.POST.go();
+    await until(page, (z) => z.fail, 'a bounced save says so');
+    c = await hues();
+    ok(c.why !== c.red, 'the failure sentence is not LLM-red; got ' + c.why);
+    ok(c.diag !== null && c.diag.hue === c.red && /404/.test(c.diag.text),
+       'the diagnostic inside the failure sentence is LLM-red; got '
+         + JSON.stringify(c.diag));
     closeOut(world, 'the colors');
     await page.close();
   }

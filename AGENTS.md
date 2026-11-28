@@ -122,3 +122,15 @@ Two layers, both checked 2026-11-27 by probing with dry-run commands:
   don't read user-level settings, such as cloud sessions.
 
 Neither sees git run from inside another program (a script, `gh`).
+
+## Red means an LLM wrote it
+
+The page promises that text outside the poems is human-written unless
+it is red. Red is the `llm` class. Copy dreev supplies verbatim is
+human-written and gets no `llm` class. Where one element shows strings
+of both kinds, authorship travels with the string: each hint in
+`gate()` is paired with a boolean, the saving notice adds the class as
+it replaces the consent line, and the save-error sentence wraps only
+its diagnostic in an `llm` span. The colors qual in
+[quals/page-quals.js](quals/page-quals.js) says which strings are
+whose.

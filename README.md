@@ -23,3 +23,5 @@
   Any other ideas for making it visually intuitive what to do with the slider?
 - [TXT] Drop the "Your guess is recorded" line
 - [LNK] All the standard link preview and favicon stuff. Preview image can be a screenshot of the 2D slider.
+- [BRI] Scale and flip the Brier score so perfect is score of 100, guessing 50% (not that we let you here) is a score of 0
+- [RES] A very downpopped way to clear localstorage or whatever so you can hand your device to someone else to make their own guess.
