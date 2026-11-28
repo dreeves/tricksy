@@ -80,17 +80,17 @@ a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-und
 .xax{margin:8px 0 0}
 .yax{position:absolute;left:0;top:100%;width:100%;transform-origin:0 0;transform:rotate(-90deg) translateY(calc(-100% - 16px))}
 .yax .end{transform:rotate(90deg)}
-.pad{position:relative;aspect-ratio:1/1;width:100%;border-radius:3px;background:linear-gradient(to top right,var(--paper),var(--llm));box-shadow:0 0 0 1px var(--rule),0 10px 24px rgba(0,0,0,.3);touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none;isolation:isolate}
+.pad{position:relative;aspect-ratio:1/1;width:100%;border-radius:3px;background:linear-gradient(to top right,var(--paper),var(--llm));box-shadow:0 0 0 1px var(--rule),0 10px 24px rgba(0,0,0,.3);touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none;isolation:isolate;container-type:inline-size}
 /* Two dashed lines mark the middle of each axis: the fence, where the dot may not rest. They lie under everything else in the square. */
 .pad::before,.pad::after{content:"";position:absolute;z-index:-1;pointer-events:none;opacity:.45}
 .pad::before{left:50%;top:0;bottom:0;border-left:1px dashed var(--ink);transform:translateX(-.5px)}
 .pad::after{top:50%;left:0;right:0;border-top:1px dashed var(--ink);transform:translateY(-.5px)}
-/* The corner labels sit inside the square, on the gradient, under the dots: big, and faint as a watermark. Each takes the tone that contrasts with what is behind it: ink on the paler corners, paper on the saturated one. A label's strength runs from --faint, with the dot far away, up to full, with the dot in its corner (--near, set by the script, runs from 0 to 1). At full strength a label is legible: 3:1 contrast, WCAG's measure for text this large. At rest it is fainter than that, on purpose. */
-.corner{position:absolute;max-width:47%;font:700 24px/1.15 "Hanken Grotesk",system-ui,sans-serif;color:var(--ink);--faint:.22;opacity:calc(var(--faint) + (1 - var(--faint))*var(--near));text-wrap:balance;pointer-events:none}
-.corner.tl{left:12px;top:10px}
-.corner.tr{right:12px;top:10px;text-align:right;color:var(--paper)}
-.corner.bl{left:12px;bottom:10px}
-.corner.br{right:12px;bottom:10px;text-align:right}
+/* The corner labels sit inside the square, on the gradient, under the dots: as big as fits, and faint as a watermark. They are sized with the square (cqw: hundredths of its width), so they fit at every size of it: the widest line, "Poem A is AI", is 5.6 times as wide as its font size, and a quadrant leaves it 44.6cqw (half the square, less the inset on either side). Each takes the tone that contrasts with what is behind it: ink on the paler corners, paper on the saturated one. A label's strength runs from --faint, with the dot far away, up to full, with the dot in its corner (--near, set by the script, runs from 0 to 1). At full strength a label is legible: 3:1 contrast, WCAG's measure for text this large. At rest it is fainter than that, on purpose. */
+.corner{position:absolute;font:700 7.9cqw/1.15 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;color:var(--ink);--faint:.22;opacity:calc(var(--faint) + (1 - var(--faint))*var(--near));pointer-events:none}
+.corner.tl{left:2.7cqw;top:2.3cqw}
+.corner.tr{right:2.7cqw;top:2.3cqw;text-align:right;color:var(--paper)}
+.corner.bl{left:2.7cqw;bottom:2.3cqw}
+.corner.br{right:2.7cqw;bottom:2.3cqw;text-align:right}
 /* ...except the square while a pointer is on it */
 .pad.ptr:focus-visible{outline:none}
 .hit{position:absolute;inset:-14px}
@@ -185,7 +185,7 @@ footer{color:var(--desksoft);font:14px/1.6 "Hanken Grotesk",system-ui,sans-serif
 button.anew{min-height:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;font-size:12px;opacity:.55;text-decoration:underline;text-underline-offset:2px}
 button.anew:hover{background:none;opacity:.9}
 #after a{overflow-wrap:anywhere}
-@media(max-width:760px){.head{grid-template-columns:minmax(0,1fr)}.head .epi{padding-bottom:0}.spread{grid-template-columns:minmax(0,1fr);gap:14px;box-shadow:none;overflow:visible}.page{border-radius:3px;box-shadow:0 10px 24px rgba(0,0,0,.3)}.page+.page{border-left:0;box-shadow:0 10px 24px rgba(0,0,0,.3)}.seal{width:78px;height:78px;font-size:12.5px}.corner{font-size:22px}#tally td{padding:.3em .5em}#tally th button{padding:.4em .5em;white-space:normal}}
+@media(max-width:760px){.head{grid-template-columns:minmax(0,1fr)}.head .epi{padding-bottom:0}.spread{grid-template-columns:minmax(0,1fr);gap:14px;box-shadow:none;overflow:visible}.page{border-radius:3px;box-shadow:0 10px 24px rgba(0,0,0,.3)}.page+.page{border-left:0;box-shadow:0 10px 24px rgba(0,0,0,.3)}.seal{width:78px;height:78px;font-size:12.5px}#tally td{padding:.3em .5em}#tally th button{padding:.4em .5em;white-space:normal}}
 /* (on a narrow screen there is no room beside the column for poem B's axis, so the square and poem A's axis make room for it) */
 @media(max-width:540px){.plot,.xax{margin-left:42px}}
 @media(prefers-reduced-motion:reduce){.seal.on,.dot.fresh,input.shake{animation:none}}
@@ -282,7 +282,7 @@ Without googling or pangramming, can you tell whether these two poems are human-
 <div class="axis yax" aria-hidden="true"><span class="end">🧑</span><span class="arrow back"></span><span>Poem B</span><span class="arrow"></span><span class="end">🤖</span></div>
 <div id="pad" class="pad" tabindex="0" role="application" aria-label="Claude: The square sets how likely each poem is to be AI-generated, and which keys move the dot: the left and right arrows change poem A, up and down change poem B, and Shift moves in steps of ten." aria-describedby="read">
 <div class="hit"></div>
-<span class="corner tl">Poem A is human, poem B is AI</span><span class="corner tr">Both AI</span><span class="corner bl">Both human</span><span class="corner br">Poem A is AI, poem B is human</span>
+<span class="corner tl">Poem B is AI<br>A is human</span><span class="corner tr">Both AI</span><span class="corner bl">Both<br>human</span><span class="corner br">Poem A is AI<br>B is human</span>
 <div class="others" id="others"></div>
 <div class="dot" id="dot" hidden></div>
 <div class="star" id="star" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#starshape"/></svg></div>

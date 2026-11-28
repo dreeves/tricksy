@@ -275,9 +275,16 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
   word in bold, or "50/50" on the fence. A sticky note covers the
   endings until the dot moves. The note is for the eye: screen
   readers skip it.
-- The corner labels sit inside the square, under the marks, big (24px
-  bold; 22px on a phone) and faint as a watermark ([COR], which dreev
-  then asked to be pushed further). Each grows stronger as the dot
+- The corner labels sit inside the square, under the marks, as big as
+  fits in a quadrant and faint as a watermark ([COR], which dreev then
+  asked to be pushed further). dreev set the mixed corners on two lines
+  each ("Poem B is AI" / "A is human", "Poem A is AI" / "B is human")
+  so that they could be bigger. They are sized with the square, in
+  `cqw` (hundredths of its width), so they fit at every size of it: the
+  widest line, "Poem A is AI", is 5.6 times as wide as its font size,
+  and a quadrant leaves it 44.6cqw. A qual checks the fit on desktop and
+  phone, with the quals' fallback font (as wide as Hanken Grotesk to
+  within 1%). Each grows stronger as the dot
   nears its corner (`--near`), from `--faint` (.22) up to full; at
   rest, with the dot in the middle, it is at about 42%. At full
   strength a label is legible: 3:1 contrast, WCAG's measure for large

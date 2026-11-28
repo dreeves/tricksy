@@ -333,6 +333,36 @@ const firstPersons = (page) => page.evaluate(() => {
   return found;
 });
 
+// [COR] How each corner label sits in its quadrant of the square: the
+// lines it is written in (innerText keeps its <br>s) and the lines it
+// takes on screen; whether it stays inside its quadrant, clear of the
+// dashed lines; and how much of its room it fills, its room being half
+// the square less its inset from the square's edge, taken on both sides.
+const cornerFit = (page) => page.evaluate(() => {
+  const pad = document.getElementById('pad').getBoundingClientRect();
+  const [midX, midY] = [pad.left + pad.width / 2, pad.top + pad.height / 2];
+  return [...document.querySelectorAll('#pad .corner')].map((el) => {
+    const b = el.getBoundingClientRect();
+    const left = b.left + b.right < 2 * midX;
+    const top = b.top + b.bottom < 2 * midY;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const shown = new Set([...range.getClientRects()].filter((q) => q.width > 0)
+      .map((q) => Math.round(q.top))).size;
+    const outer = left ? b.left - pad.left : pad.right - b.right;
+    return { text: el.innerText,
+             lines: [el.innerText.split('\n').length, shown],
+             inQuadrant: (left ? b.right <= midX : b.left >= midX)
+               && (top ? b.bottom <= midY : b.top >= midY)
+               && b.left >= pad.left && b.right <= pad.right
+               && b.top >= pad.top && b.bottom <= pad.bottom,
+             fill: +(b.width / (pad.width / 2 - 2 * outer)).toFixed(3) };
+  });
+});
+const asBigAsFits = (fits) => fits.every((lab) => lab.lines[0] === lab.lines[1]
+                                            && lab.inQuadrant)
+  && Math.max(...fits.map((lab) => lab.fill)) >= 0.9;
+
 // Wait until the page's snapshot satisfies want, or fail with the
 // snapshot that never did
 async function until(page, want, label) {
@@ -695,7 +725,7 @@ const others = [
         const c = getComputedStyle(el);
         // where in the square the label sits, as fractions from its
         // bottom-left corner: [x0, x1] across and [y0, y1] up
-        return { text: el.textContent, color: c.color,
+        return { text: el.innerText, color: c.color,
                  size: parseFloat(c.fontSize), weight: Number(c.fontWeight),
                  strength: parseFloat(c.opacity),
                  x: [(b.l - pad.l) / w, (b.r - pad.l) / w],
@@ -767,14 +797,48 @@ const others = [
         && lab.y[1] - lab.y[0] < 0.5;
     }), 'each label sits inside the square, tucked into its corner; got '
         + JSON.stringify(v.labels.map((lab) => lab.inset)));
-    ok(/\bAI\b/.test(c['top-right']) && !/human/i.test(c['top-right']),
-       'top right means both AI; got ' + c['top-right']);
-    ok(/human/i.test(c['bottom-left']) && !/\bAI\b/.test(c['bottom-left']),
-       'bottom left means both human; got ' + c['bottom-left']);
-    ok(/\bA\b[^,]*human.*\bB\b[^,]*\bAI\b/i.test(c['top-left']),
-       'top left means A human, B AI; got ' + c['top-left']);
-    ok(/\bA\b[^,]*\bAI\b.*\bB\b[^,]*human/i.test(c['bottom-right']),
-       'bottom right means A AI, B human; got ' + c['bottom-right']);
+    // What a label says, poem by poem. It is read in pieces, split at
+    // line breaks and commas, in any order. A clause is the shortest run
+    // of pieces that names its poem or poems ("A", "B", or "Both") and a
+    // verdict ("AI" or "human"), so a clause may run over a line break
+    // ("Both" / "human"). A clause with two verdicts, words left over at
+    // the end, or a poem named twice make the label unreadable.
+    const claims = (text) => {
+      const said = {};
+      let clause = '';
+      for (const piece of text.split(/[\n,]/).map((x) => x.trim())
+                              .filter((x) => x !== '')) {
+        clause = (clause + ' ' + piece).trim();
+        const poems = /\bBoth\b/.test(clause) ? ['A', 'B']
+          : clause.match(/\b[AB]\b/g) || [];
+        const verdicts = [/\bAI\b/.test(clause) && 'AI',
+                          /\bhuman\b/i.test(clause) && 'human'].filter((x) => x);
+        if (verdicts.length > 1) return { unreadable: clause };
+        if (poems.length === 0 || verdicts.length === 0) continue;
+        for (const poem of poems) {
+          if (said[poem] !== undefined) return { twice: poem };
+          said[poem] = verdicts[0];
+        }
+        clause = '';
+      }
+      if (clause !== '') return { unreadable: clause };
+      return Object.fromEntries(Object.entries(said).sort());
+    };
+    same(claims(c['top-right']), { A: 'AI', B: 'AI' },
+         'top right means both AI: ' + JSON.stringify(c['top-right']));
+    same(claims(c['bottom-left']), { A: 'human', B: 'human' },
+         'bottom left means both human: ' + JSON.stringify(c['bottom-left']));
+    same(claims(c['top-left']), { A: 'human', B: 'AI' },
+         'top left means A human, B AI: ' + JSON.stringify(c['top-left']));
+    same(claims(c['bottom-right']), { A: 'AI', B: 'human' },
+         'bottom right means A AI, B human: ' + JSON.stringify(c['bottom-right']));
+    // [COR] ...and as big as their quadrants allow (dreev's labels for the
+    // mixed corners are two lines each so that they can be): each label
+    // is set on the lines it is written in, no more; each lies within
+    // its own quadrant; and the widest fills at least 90% of its room.
+    ok(asBigAsFits(await cornerFit(page)),
+       'the corner labels are as big as their quadrants allow; got '
+         + JSON.stringify(await cornerFit(page)));
     // [COR] Big and faint, and then more so (dreev asked twice). Big:
     // at least 24px and bold. Faint: under half strength while the dot
     // is untouched. That is fainter than text is supposed to be: at
@@ -2136,6 +2200,9 @@ const others = [
                snym: [r('snym').left, r('snym').right],
                lock: [r('lock').left, r('lock').right] };
     });
+    ok(asBigAsFits(await cornerFit(page)),
+       'on a phone too the corner labels are as big as their quadrants'
+         + ' allow; got ' + JSON.stringify(await cornerFit(page)));
     same(await page.evaluate(() => [...document.querySelectorAll('.xax, .yax')]
       .map((el) => el.getBoundingClientRect())
       .map((r) => r.left >= 0 && r.right <= window.innerWidth && r.width > 0)),
