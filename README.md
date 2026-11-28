@@ -19,6 +19,7 @@
     "Poem A is human, poem B is AI"
     "Poem A is AI, poem B is human"
   Let's try nixing the axis labels and markings altogether. Just labeling the corners and the dynamic lines should make everything clear.
+  Let's also try commenting out my instructions blurb and see if it's sufficiently self-explanatory.
   Any other ideas for making it visually intuitive what to do with the slider?
 - [TXT] Drop the "Your guess is recorded" line
 - [LNK] All the standard link preview and favicon stuff. Preview image can be a screenshot of the 2D slider.

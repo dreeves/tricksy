@@ -213,7 +213,7 @@ footer ul{margin:6px 0 0;padding-left:1.2em}
 </div>
 <p class="read" id="read" aria-live="polite"><span id="ra"></span><span id="rb"></span></p>
 <!-- The name field's label (it is both the placeholder and the aria-label): "Your name". The visitor's guess is recorded, and shown to others, under whatever they type here. -->
-<div class="lockrow"><input id="name" type="text" maxlength="40" autocomplete="name" placeholder="Your name" aria-label="Your name"><button id="lock" type="button" class="llm" disabled>Lock in my guess</button><span class="llm hint" id="hint"></span></div>
+<div class="lockrow"><input id="snym" type="text" maxlength="40" autocomplete="name" placeholder="Your name" aria-label="Your name"><button id="lock" type="button" class="llm" disabled>Lock in my guess</button><span class="llm hint" id="hint"></span></div>
 <!-- What locking in means: "Your guess is recorded under the name you type, and others who take this test can see it." -->
 <p class="llm small" id="state"><span id="consent">Your guess will be quasi-public</span> <span id="count"></span></p>
 <div class="small" id="fail" hidden><p class="llm" id="why"></p><button id="gShow" type="button" class="quiet llm">Show the answer anyway</button></div>
@@ -340,19 +340,23 @@ const dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)
 const $=id=>document.getElementById(id);
 const assert=(cond,msg)=>{if(!cond)throw new Error(msg)};
 const pct=v=>Number.isInteger(v)&&v>=0&&v<=100;
-// A guess, as the API lists them
-const valid=x=>!!x&&typeof x.id==="string"&&typeof x.name==="string"&&pct(x.a)&&pct(x.b);
+// A guess, as the API lists them. Its fields are the sheet's columns
+// (vocabulary defined in apps-script/Code.gs, most of it tauction's):
+// dvid = the device id below; snym = the name the visitor typed;
+// apai, bpai = poem A's / poem B's probability of being AI, in whole
+// percent; tini = when the server recorded it.
+const valid=x=>!!x&&typeof x.dvid==="string"&&typeof x.snym==="string"&&pct(x.apai)&&pct(x.bpai);
 const clamp=v=>Math.min(100,Math.max(0,Math.round(v)));
-// This browser's id: a uuid minted on the first visit and kept in
-// localStorage. A guess is recorded under it, first write wins, so one
-// browser gets one guess.
-const myId=localStorage.getItem("tricksy-id")||crypto.randomUUID();
-localStorage.setItem("tricksy-id",myId);
+// DVID: this device's (browser's) id, a uuid minted on the first visit
+// and kept in localStorage. A guess is recorded under it, first write
+// wins, so one browser gets one guess.
+const DVID=localStorage.getItem("tricksy-dvid")||crypto.randomUUID();
+localStorage.setItem("tricksy-dvid",DVID);
 let K=null;
-let rows=[],loaded=false,stalled=false,phase="ask",cur={a:50,b:50},pending=null,dragging=false;
+let rows=[],loaded=false,stalled=false,phase="ask",cur={apai:50,bpai:50},pending=null,dragging=false;
 const key=()=>K||(K=JSON.parse(dec(D)));
-const truth=()=>{const ai=key().ai;return{a:ai==="A"?100:0,b:ai==="B"?100:0}};
-const brier=g=>{const t=truth();return(((g.a-t.a)/100)**2+((g.b-t.b)/100)**2)/2};
+const truth=()=>{const ai=key().ai;return{apai:ai==="A"?100:0,bpai:ai==="B"?100:0}};
+const brier=g=>{const t=truth();return(((g.apai-t.apai)/100)**2+((g.bpai-t.bpai)/100)**2)/2};
 const REC={
   recorded:"Your guess is recorded.",
   earlier:"You guessed on an earlier visit; that guess is the one on record.",
@@ -362,25 +366,25 @@ const pad=$("pad");
 function place(el,a,b){el.style.left=a+"%";el.style.bottom=b+"%"}
 function draw(){
   if(!cur)return;
-  place($("dot"),cur.a,cur.b);$("dot").hidden=false;
-  $("vl").style.left=cur.a+"%";$("hl").style.bottom=cur.b+"%";
+  place($("dot"),cur.apai,cur.bpai);$("dot").hidden=false;
+  $("vl").style.left=cur.apai+"%";$("hl").style.bottom=cur.bpai+"%";
   $("vl").hidden=false;$("hl").hidden=false;
-  $("ra").textContent=cur.a+"% chance poem A is AI-generated";
-  $("rb").textContent=cur.b+"% chance poem B is AI-generated";
+  $("ra").textContent=cur.apai+"% chance poem A is AI-generated";
+  $("rb").textContent=cur.bpai+"% chance poem B is AI-generated";
 }
 const off50=v=>{const r=clamp(v);return r!==50?r:(v<50?49:51)};
 const step=(v,d)=>{const n=clamp(v+d);return n!==50?n:clamp(n+Math.sign(d))};
-const leaning=g=>g.a!==50&&g.b!==50;
-const named=()=>/\S/.test($("name").value);
+const leaning=g=>g.apai!==50&&g.bpai!==50;
+const named=()=>/\S/.test($("snym").value);
 function gate(){
   const ok=phase==="ask"&&leaning(cur)&&named();
   $("lock").disabled=!ok;
   // The last hint below: the dot leans on both poems but the name field is blank, so the button is still grayed: "Type your name first."
-  $("hint").textContent=phase!=="ask"?"":cur.a===50&&cur.b===50?"Move the dot first.":cur.a===50?"Poem A is still at 50%. Lean it at least a little either way.":cur.b===50?"Poem B is still at 50%. Lean it at least a little either way.":named()?"":"Type your name first.";
+  $("hint").textContent=phase!=="ask"?"":cur.apai===50&&cur.bpai===50?"Move the dot first.":cur.apai===50?"Poem A is still at 50%. Lean it at least a little either way.":cur.bpai===50?"Poem B is still at 50%. Lean it at least a little either way.":named()?"":"Type your name first.";
 }
 function setAB(a,b){
   if(phase!=="ask")return;
-  cur={a:a,b:b};draw();gate();
+  cur={apai:a,bpai:b};draw();gate();
 }
 function fromEvent(e){
   const r=pad.getBoundingClientRect();
@@ -400,20 +404,20 @@ pad.addEventListener("blur",()=>pad.classList.remove("ptr"));
 pad.addEventListener("keydown",e=>{
   pad.classList.remove("ptr");
   if(phase!=="ask")return;
-  const st=e.shiftKey?10:1;let a=cur.a,b=cur.b;
+  const st=e.shiftKey?10:1;let a=cur.apai,b=cur.bpai;
   if(e.key==="ArrowLeft")a=step(a,-st);else if(e.key==="ArrowRight")a=step(a,st);
   else if(e.key==="ArrowDown")b=step(b,-st);else if(e.key==="ArrowUp")b=step(b,st);
   else return;
   e.preventDefault();setAB(a,b);
 });
 function right(g,f){const t=truth()[f];return t?g[f]>50:g[f]<50}
-function corner(){const t=truth();return(t.b?"top":"bottom")+"-"+(t.a?"right":"left")}
+function corner(){const t=truth();return(t.bpai?"top":"bottom")+"-"+(t.apai?"right":"left")}
 function reveal(g,status){
   if(phase==="done")return null;
   phase="done";dragging=false;
-  cur={a:g.a,b:g.b};draw();
+  cur={apai:g.apai,bpai:g.bpai};draw();
   pad.classList.add("done");pad.setAttribute("aria-disabled","true");
-  $("lock").disabled=true;$("lock").hidden=true;$("name").hidden=true;$("howto").hidden=true;$("hint").textContent="";
+  $("lock").disabled=true;$("lock").hidden=true;$("snym").hidden=true;$("howto").hidden=true;$("hint").textContent="";
   const k=key(),ai=k.ai,hu=ai==="A"?"B":"A",t=truth();
   for(const x of ["A","B"]){$("t"+x).classList.remove("maybe");$("x"+x).classList.remove("maybe")}
   for(const id of ["t","x","w"])$(id+ai).classList.add("llm");
@@ -421,15 +425,15 @@ function reveal(g,status){
   $("w"+hu).textContent=k.huWho;$("w"+hu).classList.add("on");
   $("s"+ai).classList.add("on");
   const tr=$("truth");
-  tr.style.left=t.a?"auto":"3px";tr.style.right=t.a?"3px":"auto";
-  tr.style.top=t.b?"3px":"auto";tr.style.bottom=t.b?"auto":"3px";
+  tr.style.left=t.apai?"auto":"3px";tr.style.right=t.apai?"3px":"auto";
+  tr.style.top=t.bpai?"3px":"auto";tr.style.bottom=t.bpai?"auto":"3px";
   tr.hidden=false;
   $("state").hidden=true;$("fail").hidden=true;
   const r=$("reveal");
   r.innerHTML='<p class="verdict llm"></p><p class="note llm" id="rec"></p><p class="note llm" id="score"></p><div id="tally" class="note" hidden></div><div class="note llm" id="how">'+k.notes+'</div>';
   r.querySelector(".verdict").textContent="Poem "+ai+" is mine. Poem "+hu+" is by a human.";
   $("rec").textContent=REC[status];
-  const rA=right(g,"a"),rB=right(g,"b");
+  const rA=right(g,"apai"),rB=right(g,"bpai");
   $("score").textContent=(rA&&rB?"You leaned the right way on both poems.":rA?"You leaned the right way on poem A but not poem B.":rB?"You leaned the right way on poem B but not poem A.":"You leaned the wrong way on both poems.")+" Your Brier score is "+brier(g).toFixed(2)+" (lower is better: 0 is perfect, and 50% for both poems would score 0.25). On the square, the ring in the "+corner()+" corner marks the truth.";
   r.hidden=false;$("after").hidden=false;
   tally();
@@ -444,22 +448,22 @@ function tally(){
   if(!t)return;
   const ok=rows;
   const box=$("others");
-  box.replaceChildren(...ok.filter(x=>x.id!==myId).map(x=>{const d=document.createElement("div");d.className="odot";place(d,x.a,x.b);return d}));
+  box.replaceChildren(...ok.filter(x=>x.dvid!==DVID).map(x=>{const d=document.createElement("div");d.className="odot";place(d,x.apai,x.bpai);return d}));
   if(!ok.length){
     if(!loaded&&stalled){const p=document.createElement("p");p.className="llm";p.textContent="Other people’s guesses can’t be loaded right now.";t.replaceChildren(p);t.hidden=false}
     return;
   }
   const n=ok.length,avg=f=>Math.round(ok.reduce((s,x)=>s+x[f],0)/n);
-  const others=ok.filter(x=>x.id!==myId).length;
+  const others=ok.filter(x=>x.dvid!==DVID).length;
   const h=document.createElement("p");h.className="llm";
-  const both=ok.filter(x=>right(x,"a")&&right(x,"b")).length,ca=ok.filter(x=>right(x,"a")).length,cb=ok.filter(x=>right(x,"b")).length;
-  h.textContent=(n===1?"1 guess so far":n+" guesses so far")+". Right way on both poems: "+both+" (on poem A: "+ca+", on poem B: "+cb+"). Average chances: poem A "+avg("a")+"%, poem B "+avg("b")+"%."+(others?" The small dots on the square are "+(others===1?"the other person’s guess.":"other people’s guesses."):"");
+  const both=ok.filter(x=>right(x,"apai")&&right(x,"bpai")).length,ca=ok.filter(x=>right(x,"apai")).length,cb=ok.filter(x=>right(x,"bpai")).length;
+  h.textContent=(n===1?"1 guess so far":n+" guesses so far")+". Right way on both poems: "+both+" (on poem A: "+ca+", on poem B: "+cb+"). Average chances: poem A "+avg("apai")+"%, poem B "+avg("bpai")+"%."+(others?" The small dots on the square are "+(others===1?"the other person’s guess.":"other people’s guesses."):"");
   const ul=document.createElement("ul");
   for(const x of ok.slice().sort((p,q)=>brier(p)-brier(q))){
     const li=document.createElement("li");
-    const nm=document.createElement("span");nm.textContent=x.name;
+    const nm=document.createElement("span");nm.textContent=x.snym;
     const g=document.createElement("span");g.className="llm";
-    g.textContent=(x.id===myId?" (you)":"")+": A "+x.a+"%, B "+x.b+"%, Brier "+brier(x).toFixed(2);
+    g.textContent=(x.dvid===DVID?" (you)":"")+": A "+x.apai+"%, B "+x.bpai+"%, Brier "+brier(x).toFixed(2);
     li.append(nm,g);ul.append(li);
   }
   t.replaceChildren(h,ul);t.hidden=false;
@@ -492,11 +496,11 @@ function adopt(got){rows=got;loaded=true;onRows()}
 const loading=api().then(adopt).catch(err=>{stalled=true;console.error(err);if(phase==="done")tally()});
 function onRows(){
   if(phase!=="done"){
-    const mine=rows.find(x=>x.id===myId);
+    const mine=rows.find(x=>x.dvid===DVID);
     if(mine){
-      const g={a:mine.a,b:mine.b};
+      const g={apai:mine.apai,bpai:mine.bpai};
       if(phase==="ask")reveal(g,"earlier");
-      else go(g,pending&&pending.a===g.a&&pending.b===g.b?"recorded":"earlier");
+      else go(g,pending&&pending.apai===g.apai&&pending.bpai===g.bpai?"recorded":"earlier");
       return;
     }
   }
@@ -506,8 +510,8 @@ function onRows(){
 }
 async function lockIn(){
   if(phase!=="ask"||!leaning(cur)||!named())return;
-  phase="saving";const g={a:cur.a,b:cur.b};pending=g;dragging=false;
-  $("lock").disabled=true;$("name").disabled=true;pad.classList.add("done");$("howto").hidden=true;
+  phase="saving";const g={apai:cur.apai,bpai:cur.bpai};pending=g;dragging=false;
+  $("lock").disabled=true;$("snym").disabled=true;pad.classList.add("done");$("howto").hidden=true;
   $("consent").textContent="Saving your guess…";$("count").textContent="";
   // The opening read settles first. If it shows this browser has
   // already guessed, onRows reveals that guess and nothing is sent.
@@ -518,13 +522,13 @@ async function lockIn(){
   try{
     // (a plain string body keeps this a "simple" request: Apps Script
     // can't answer a CORS preflight)
-    adopt(await api({method:"POST",body:JSON.stringify({id:myId,name:$("name").value,a:g.a,b:g.b})}));
+    adopt(await api({method:"POST",body:JSON.stringify({dvid:DVID,snym:$("snym").value,apai:g.apai,bpai:g.bpai})}));
     assert(phase==="done","the API's reply lists no guess from this browser");
   }catch(err){fail(err)}
 }
 draw();gate();
 $("lock").addEventListener("click",lockIn);
-$("name").addEventListener("input",gate);
+$("snym").addEventListener("input",gate);
 $("gShow").addEventListener("click",()=>{if(phase==="failed"&&pending)go(pending,"none")});
 }
 </script>

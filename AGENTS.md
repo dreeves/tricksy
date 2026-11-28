@@ -52,7 +52,8 @@ artifact "A Tricksy Turing Test", whose data store this replaces.
 
 - Sheet: <https://docs.google.com/spreadsheets/d/12iPdJs573dy6AQeXmAu6_Csf5HJaGRF1u5KQNUqbduw>,
   owned by dreeves@gmail.com and shared with nobody. Tab `guesses`,
-  columns `id, name, a, b, at`.
+  columns `dvid, snym, apai, bpai, tini`
+  (defined atop Code.gs).
 - Script: <https://script.google.com/d/1nUqih3q2hWSzTzEnARX7q211E6bYbW3Gh_XKnZUQNJ_8PM7YAEEnnAO5/edit>,
   bound to that sheet. Its one OAuth scope is "this spreadsheet only".
 - API: the `API` constant in index.html. GET lists every guess. POST
@@ -68,9 +69,10 @@ TAX") and an appendix on making a Sheet writable from a static site.
 - Page: git push. Pages serves `main`, root.
 - Code.gs: `npm run deploy` (quals, clasp push, redeploy the same
   /exec URL, live smoke). clasp is logged in as dreeves@gmail.com.
-- Once per spreadsheet, in the Apps Script editor: run `setup`. It
-  creates the `guesses` tab, and the consent prompt it triggers is
-  what authorizes the web app.
+- The `guesses` tab builds itself: whichever request first finds it
+  missing creates it. A brand-new script project also needs one run of
+  any function (say `doGet`) from the Apps Script editor, for the
+  consent prompt that authorizes the web app. This one has had it.
 
 ## Quals
 
@@ -85,3 +87,38 @@ TAX") and an appendix on making a Sheet writable from a static site.
 The page quals don't pin copy. They read `REC` and the answer key out
 of index.html and otherwise assert on structure, so copy edits don't
 break them.
+
+## Schema changes
+
+The `guesses` tab's header row is the schema, and Code.gs refuses
+("schema drift") when the two disagree. There is no migration. To
+change the columns: delete the `guesses` tab in the Sheet (or rename
+it, to keep the rows), then `npm run deploy`. The deploy's live smoke
+is the request that builds the fresh tab. In the other order the smoke
+fails with the drift message until the old tab is gone.
+
+## Measured against the live deployment (2026-11-27)
+
+- Saves took 1.4–2.5 s, median 2.0 s (12 POSTs from this machine). A
+  refused POST came back in 0.6 s.
+- Twelve names that Sheets would reinterpret if typed (`=1+1`, `007`,
+  `3/4`, `TRUE`, `'t Hooft`, one padded with spaces, and so on) all
+  came back verbatim.
+- Headless Chrome at the page's real origin completed a guess end to
+  end against the live API: no CORS preflight, 2.4 s from click to
+  reveal.
+
+## How rule 15 (git off my lawn) is enforced
+
+Two layers, both checked 2026-11-27 by probing with dry-run commands:
+
+- `~/.claude/hooks/git-guard.py`, a user-level hook on this machine. It
+  reads every shell command and passes only git invocations on its
+  read-only allowlist, including forms like `git -C . commit`.
+- [.claude/settings.json](.claude/settings.json), in this repo: deny
+  rules for the mutating subcommands and for any git invocation that
+  starts with an option. It is coarser (a denylist, so a git alias
+  would slip past it), but it travels with the repo to sessions that
+  don't read user-level settings, such as cloud sessions.
+
+Neither sees git run from inside another program (a script, `gh`).

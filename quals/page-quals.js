@@ -65,15 +65,15 @@ const REC = vm.runInNewContext('(' + lift(/const REC=(\{[\s\S]*?\});/,
 // the answer key: which poem is the AI's, and the two bylines
 const KEY = JSON.parse(Buffer.from(lift(/const D="([^"]+)"/, 'const D="..."'),
                                    'base64').toString('utf8'));
-const brier = (g) => (((g.a - (KEY.ai === 'A' ? 100 : 0)) / 100) ** 2
-                    + ((g.b - (KEY.ai === 'B' ? 100 : 0)) / 100) ** 2) / 2;
+const brier = (g) => (((g.apai - (KEY.ai === 'A' ? 100 : 0)) / 100) ** 2
+                    + ((g.bpai - (KEY.ai === 'B' ? 100 : 0)) / 100) ** 2) / 2;
 
 const defer = () => {
   let go;
   const p = new Promise((r) => { go = r; });
   return { p, go };
 };
-const id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const uuid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 
 // A WORLD is one qual's universe: a spreadsheet behind the real
 // Code.gs, and the weather between it and the page. net[method] is how
@@ -82,7 +82,6 @@ const id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 // dead). hold[method], when set, is a promise the answer waits on.
 function makeWorld() {
   const gas = makeGas();
-  gas.setup();
   return { gas, net: { GET: 'ok', POST: 'ok' }, hold: { GET: null, POST: null },
            calls: [], strays: [], preflights: 0 };
 }
@@ -149,13 +148,13 @@ const snap = (page) => page.evaluate(() => {
   const shown = (el) => !!el && el.getClientRects().length > 0;
   const text = (el) => (el ? el.textContent : null);
   return {
-    name: $('name') ? { shown: shown($('name')), disabled: $('name').disabled,
-                        value: $('name').value } : null,
+    snym: $('snym') ? { shown: shown($('snym')), disabled: $('snym').disabled,
+                        value: $('snym').value } : null,
     lock: { shown: shown($('lock')), disabled: $('lock').disabled },
     hint: text($('hint')),
     count: text($('count')),
     consent: shown($('consent')) ? text($('consent')) : null,
-    a: parseInt(text($('ra')), 10), b: parseInt(text($('rb')), 10),
+    apai: parseInt(text($('ra')), 10), bpai: parseInt(text($('rb')), 10),
     padDone: $('pad').classList.contains('done'),
     reveal: shown($('reveal')),
     fail: shown($('fail')), why: text($('why')),
@@ -167,7 +166,7 @@ const snap = (page) => page.evaluate(() => {
     names: [...document.querySelectorAll('#tally li')]
       .map((li) => li.firstChild.textContent),
     otherDots: $('others').children.length,
-    myId: localStorage.getItem('tricksy-id'),
+    dvid: localStorage.getItem('tricksy-dvid'),
   };
 });
 
@@ -206,7 +205,7 @@ async function aim(page, a, b) {
   await page.mouse.click(box.x + box.w * a / 100,
                          box.y + box.h * (1 - b / 100));
   const s = await snap(page);
-  same([s.a, s.b], [a, b], 'a click at (' + a + '%, ' + b + '%) of the'
+  same([s.apai, s.bpai], [a, b], 'a click at (' + a + '%, ' + b + '%) of the'
        + ' square puts the dot there');
 }
 const press = async (page, key, shift = false) => {
@@ -228,9 +227,9 @@ const closeOut = (world, what) => {
 };
 
 const others = [
-  { id: id(1), name: 'Laurie', a: 10, b: 90 },
-  { id: id(2), name: 'Gabe', a: 90, b: 10 },
-  { id: id(3), name: 'Danny', a: 40, b: 60 },
+  { dvid: uuid(1), snym: 'Laurie', apai: 10, bpai: 90 },
+  { dvid: uuid(2), snym: 'Gabe', apai: 90, bpai: 10 },
+  { dvid: uuid(3), snym: 'Danny', apai: 40, bpai: 60 },
 ];
 
 (async () => {
@@ -260,11 +259,11 @@ const others = [
     const page = await openPage(world, await profile());
     const s = await until(page, (z) => /\b3\b/.test(z.count),
                           'the page says 3 people have guessed');
-    ok(s.name !== null, 'the page has a name field (#name)');
-    same([s.a, s.b], [50, 50], 'the dot starts mid-square');
+    ok(s.snym !== null, 'the page has a name field (#snym)');
+    same([s.apai, s.bpai], [50, 50], 'the dot starts mid-square');
     same(s.lock, { shown: true, disabled: true },
          'the lock button starts grayed, not hidden');
-    same(s.name, { shown: true, disabled: false, value: '' },
+    same(s.snym, { shown: true, disabled: false, value: '' },
          'the name field starts empty and editable');
     ok(s.hint !== '', 'a grayed lock button says why');
     ok(s.consent !== null && s.consent !== '',
@@ -272,15 +271,15 @@ const others = [
     ok(!s.reveal && !s.after && s.seals.length === 0,
        'the answer starts hidden');
     ok(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-       .test(s.myId), 'the browser minted a v4 uuid; got ' + s.myId);
+       .test(s.dvid), 'the browser minted a v4 uuid; got ' + s.dvid);
     same([gets(world).length, posts(world).length], [1, 0],
          'one GET for the guesses, no POST');
     await page.screenshot({ path: path.join(SHOTS, 'desktop-ask.png'),
                             fullPage: true });
     // ...then the stranger reloads.
-    // Expectata: the same browser id.
+    // Expectata: the same dvid.
     await page.reload({ waitUntil: 'load' });
-    ok((await snap(page)).myId === s.myId, 'a reload keeps the browser id');
+    ok((await snap(page)).dvid === s.dvid, 'a reload keeps the dvid');
     closeOut(world, 'a stranger looking');
     await page.close();
   }
@@ -299,38 +298,38 @@ const others = [
     const s0 = await snap(page);
     await press(page, 'ArrowRight');
     const s1 = await snap(page);
-    same([s1.a, s1.b, s1.lock.disabled], [51, 50, true],
+    same([s1.apai, s1.bpai, s1.lock.disabled], [51, 50, true],
          'leaning on A alone keeps the lock grayed');
     ok(s1.hint !== '' && s1.hint !== s0.hint,
        'with B on the fence the hint says so');
     await press(page, 'ArrowUp');
     const s2 = await snap(page);
-    same([s2.a, s2.b, s2.lock.disabled], [51, 51, true],
+    same([s2.apai, s2.bpai, s2.lock.disabled], [51, 51, true],
          'leaning on both with no name keeps the lock grayed');
     ok(s2.hint !== '' && s2.hint !== s1.hint && s2.hint !== s0.hint,
        'with only the name missing the hint is about the name; got '
          + JSON.stringify([s0.hint, s1.hint, s2.hint]));
-    await page.type('#name', '   ');
+    await page.type('#snym', '   ');
     const s3 = await snap(page);
     same([s3.lock.disabled, s3.hint], [true, s2.hint],
          'a name of spaces is no name');
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     const s4 = await snap(page);
     same([s4.lock.disabled, s4.hint], [false, ''],
          'a leaning dot and a name arm the lock');
-    await page.$eval('#name', (el) => { el.value = ''; });
-    await page.type('#name', 'x');
+    await page.$eval('#snym', (el) => { el.value = ''; });
+    await page.type('#snym', 'x');
     await page.keyboard.press('Backspace');
     const s5 = await snap(page);
-    same([s5.name.value, s5.lock.disabled, s5.hint], ['', true, s2.hint],
+    same([s5.snym.value, s5.lock.disabled, s5.hint], ['', true, s2.hint],
          'deleting the name grays the lock again');
     // ...and the arrow keys never rest on the fence.
     await press(page, 'ArrowLeft');
-    same((await snap(page)).a, 49, 'left from 51 skips 50 to 49');
+    same((await snap(page)).apai, 49, 'left from 51 skips 50 to 49');
     await press(page, 'ArrowRight');
-    same((await snap(page)).a, 51, 'right from 49 skips 50 to 51');
+    same((await snap(page)).apai, 51, 'right from 49 skips 50 to 51');
     await press(page, 'ArrowDown', true);
-    same((await snap(page)).b, 41, 'shift-down moves ten');
+    same((await snap(page)).bpai, 41, 'shift-down moves ten');
     same(world.calls.map((c) => c.method), ['GET'],
          'none of this sends anything');
     closeOut(world, 'the gate');
@@ -343,7 +342,7 @@ const others = [
     //   name, and clicks the lock button. The API takes its time.
     // Expectata: while the save is in flight nothing is revealed and
     //   the lock, the name and the square are frozen. The page sent
-    //   ONE request: a POST whose body is exactly her browser id, her
+    //   ONE request: a POST whose body is exactly her dvid, her
     //   name and her two chances, as plain text (so no preflight).
     //   When the reply lands: the answer is revealed (seal on the AI's
     //   poem, bylines under both), the page says the guess is
@@ -355,7 +354,7 @@ const others = [
     const page = await openPage(world, await profile());
     await until(page, (z) => /\b3\b/.test(z.count), 'three earlier guesses');
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     const asked = (await snap(page)).consent;
     world.hold.POST = defer();
     await lockIn(page);
@@ -363,7 +362,7 @@ const others = [
                             'the lock button sends a POST');
     const flying = await never(page, (z) => z.reveal || z.seals.length > 0,
       'nothing is revealed while the save is in flight');
-    same([flying.lock.disabled, flying.name.disabled, flying.padDone],
+    same([flying.lock.disabled, flying.snym.disabled, flying.padDone],
          [true, true, true],
          'lock, name and square are frozen while the save is in flight');
     ok(flying.consent !== null && flying.consent !== ''
@@ -372,8 +371,8 @@ const others = [
          + JSON.stringify(flying.consent));
     same(posts(world).length, 1, 'exactly one POST');
     same(JSON.parse(posts(world)[0].body),
-         { id: mid.myId, name: 'Trixie', a: 72, b: 38 },
-         'the POST carries the browser id, the name and the two chances');
+         { dvid: mid.dvid, snym: 'Trixie', apai: 72, bpai: 38 },
+         'the POST carries the dvid, the snym and the two chances');
     ok(/^text\/plain/.test(posts(world)[0].type),
        'the POST is plain text, a "simple" request; got '
          + posts(world)[0].type);
@@ -386,13 +385,13 @@ const others = [
                   B: KEY.ai === 'B' ? KEY.aiWho : KEY.huWho },
          'both poems get their bylines');
     same(s.rec, REC.recorded, 'the page says the guess is recorded');
-    same([s.lock.shown, s.name.shown, s.after], [false, false, true],
+    same([s.lock.shown, s.snym.shown, s.after], [false, false, true],
          'lock and name leave, the after-matter arrives');
     same(sheetRows(world).map((r) => r.slice(0, 4)).pop(),
-         [s.myId, 'Trixie', 72, 38], 'the sheet has her row');
-    const all = others.concat([{ name: 'Trixie', a: 72, b: 38 }]);
+         [s.dvid, 'Trixie', 72, 38], 'the sheet has her row');
+    const all = others.concat([{ snym: 'Trixie', apai: 72, bpai: 38 }]);
     same(s.names, all.slice().sort((p, q) => brier(p) - brier(q))
-                     .map((g) => g.name),
+                     .map((g) => g.snym),
          'the tally lists everyone by name, best Brier score first');
     same(s.otherDots, 3, 'one small dot for each other guesser');
     ok(/\b4\b/.test(s.tally), 'the tally counts 4 guesses');
@@ -406,7 +405,7 @@ const others = [
     await page.reload({ waitUntil: 'load' });
     const back = await until(page, (z) => z.reveal,
                              'a returning guesser sees the answer');
-    same([back.a, back.b, back.rec], [72, 38, REC.earlier],
+    same([back.apai, back.bpai, back.rec], [72, 38, REC.earlier],
          'the returning guesser\'s dot and status come from the record');
     same(posts(world).length, 1, 'returning sends no second POST');
 
@@ -438,15 +437,15 @@ const others = [
     const two = await openPage(world, prof);
     await one.bringToFront();
     await aim(one, 72, 38);
-    await one.type('#name', 'Trixie');
+    await one.type('#snym', 'Trixie');
     await lockIn(one);
     await until(one, (z) => z.reveal, 'tab one reveals');
     await two.bringToFront();
     await aim(two, 10, 90);
-    await two.type('#name', 'Trixie II');
+    await two.type('#snym', 'Trixie II');
     await lockIn(two);
     const s = await until(two, (z) => z.reveal, 'tab two reveals');
-    same([s.a, s.b, s.rec], [72, 38, REC.earlier],
+    same([s.apai, s.bpai, s.rec], [72, 38, REC.earlier],
          'tab two shows the first guess as the one on record');
     same(sheetRows(world).map((r) => r.slice(1, 4)), [['Trixie', 72, 38]],
          'the sheet holds only the first guess');
@@ -466,13 +465,13 @@ const others = [
     const world = makeWorld();
     const prof = await profile();
     const first = await openPage(world, prof);
-    const me = (await snap(first)).myId;
+    const me = (await snap(first)).dvid;
     await first.close();
-    seed(world, [{ id: me, name: 'Trixie', a: 72, b: 38 }]);
+    seed(world, [{ dvid: me, snym: 'Trixie', apai: 72, bpai: 38 }]);
     world.hold.GET = defer();
     const page = await openPage(world, prof);
     await aim(page, 10, 90);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     await lockIn(page);
     await never(page, (z) => z.reveal || posts(world).length > 0,
                 'nothing is sent or revealed before the guesses arrive');
@@ -480,7 +479,7 @@ const others = [
     world.hold.GET.go();
     const s = await until(page, (z) => z.reveal,
                           'the record reveals the answer');
-    same([s.a, s.b, s.rec], [72, 38, REC.earlier],
+    same([s.apai, s.bpai, s.rec], [72, 38, REC.earlier],
          'the earlier guess is the one shown');
     await never(page, () => posts(world).length > 0,
                 'no POST follows the reveal');
@@ -500,7 +499,7 @@ const others = [
     world.hold.GET = defer();
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     await lockIn(page);
     await never(page, () => posts(world).length > 0,
                 'the save waits for the opening GET');
@@ -523,7 +522,7 @@ const others = [
     const world = makeWorld();
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     world.net.POST = 'bounce';
     await lockIn(page);
     const s = await until(page, (z) => z.fail, 'a bounced save says so');
@@ -549,7 +548,7 @@ const others = [
     const world = makeWorld();
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     world.gas.__world.mangle = (v) => typeof v === 'string'
       ? v.toUpperCase() : v;
     await lockIn(page);
@@ -574,7 +573,7 @@ const others = [
     world.net.POST = 'down';
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     await lockIn(page);
     const s = await until(page, (z) => z.fail, 'a dead wire says so');
     ok(s.why !== '' && !s.reveal, 'the failure is explained');
@@ -601,7 +600,7 @@ const others = [
     world.net.GET = 'bounce';
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     same([s.rec, s.names.length], [REC.recorded, 4],
@@ -618,10 +617,10 @@ const others = [
     //   is created from them and no script runs.
     const world = makeWorld();
     const evil = ['<img src=x onerror="window.pwned=1">', '<b>bold</b>'];
-    seed(world, evil.map((name, i) => ({ id: id(i + 1), name, a: 10, b: 90 })));
+    seed(world, evil.map((name, i) => ({ dvid: uuid(i + 1), snym: name, apai: 10, bpai: 90 })));
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     ok(evil.every((name) => s.names.includes(name)),
@@ -637,21 +636,21 @@ const others = [
   {
     // Replicata: a stranger with a very long name types 45 characters
     //   into the name field and locks in.
-    // Expectata: the field holds no more than the server's NAME_MAX,
+    // Expectata: the field holds no more than the server's SNYM_MAX,
     //   so the page can't ask for what the server would refuse; the 40
     //   characters it holds are recorded as typed.
     const world = makeWorld();
-    const NAME_MAX = vm.runInContext('NAME_MAX', world.gas);
+    const SNYM_MAX = vm.runInContext('SNYM_MAX', world.gas);
     const page = await openPage(world, await profile());
-    same(await page.$eval('#name', (el) => el.maxLength), NAME_MAX,
-         'the name field\'s maxlength is the server\'s NAME_MAX');
+    same(await page.$eval('#snym', (el) => el.maxLength), SNYM_MAX,
+         'the name field\'s maxlength is the server\'s SNYM_MAX');
     await aim(page, 72, 38);
     const long = 'abcdefghij'.repeat(5).slice(0, 45);
-    await page.type('#name', long);
+    await page.type('#snym', long);
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     same([s.rec, sheetRows(world)[0][1]], [REC.recorded,
-         long.slice(0, NAME_MAX)], 'the longest legal name is recorded');
+         long.slice(0, SNYM_MAX)], 'the longest legal name is recorded');
     closeOut(world, 'a long name');
     await page.close();
   }
@@ -664,7 +663,7 @@ const others = [
     const world = makeWorld();
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#name', "  't Hooft ");
+    await page.type('#snym', "  't Hooft ");
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     same([sheetRows(world)[0][1], s.names], ["  't Hooft ", ["  't Hooft "]],
@@ -681,9 +680,9 @@ const others = [
     //   field (written by a human) is not.
     const world = makeWorld();
     const page = await openPage(world, await profile());
-    await page.type('#name', 'Trixie');
+    await page.type('#snym', 'Trixie');
     const c = await page.evaluate(() => {
-      const el = document.getElementById('name');
+      const el = document.getElementById('snym');
       return { typed: getComputedStyle(el).color,
                placeholder: getComputedStyle(el, '::placeholder').color,
                llm: getComputedStyle(document.getElementById('hint')).color,
@@ -708,13 +707,13 @@ const others = [
       const r = (i) => document.getElementById(i).getBoundingClientRect();
       return { page: document.documentElement.scrollWidth,
                view: window.innerWidth,
-               name: [r('name').left, r('name').right],
+               snym: [r('snym').left, r('snym').right],
                lock: [r('lock').left, r('lock').right] };
     });
     ok(m.page <= m.view, 'no sideways overflow on a phone; got '
        + JSON.stringify(m));
-    ok(m.name[0] >= 0 && m.name[1] <= m.view && m.lock[0] >= 0
-       && m.lock[1] <= m.view && m.name[1] - m.name[0] >= 150,
+    ok(m.snym[0] >= 0 && m.snym[1] <= m.view && m.lock[0] >= 0
+       && m.lock[1] <= m.view && m.snym[1] - m.snym[0] >= 150,
        'name field and lock button fit a phone; got ' + JSON.stringify(m));
     const box = await page.evaluate(() => {
       const el = document.getElementById('pad');
@@ -724,8 +723,8 @@ const others = [
     });
     await page.touchscreen.tap(box.x + box.w * 0.8, box.y + box.h * 0.3);
     const s = await snap(page);
-    same([s.a, s.b], [80, 70], 'a tap places the dot');
-    await page.type('#name', 'Trixie');
+    same([s.apai, s.bpai], [80, 70], 'a tap places the dot');
+    await page.type('#snym', 'Trixie');
     await page.$eval('#lock', (el) => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: path.join(SHOTS, 'phone-ask.png') });
     closeOut(world, 'a phone');

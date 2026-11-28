@@ -3,28 +3,34 @@
 // one and replies with the list. The page (index.html) is its only
 // client.
 //
-// Vocabulary: a GUESS is one visitor's pair of chances, in percent,
-// that poem A and poem B are AI-generated: a and b, whole numbers from
-// 0 to 100, never 50 (the page makes everyone lean). It is filed under
-// id, a uuid the visitor's browser mints once and keeps, and name,
-// whatever the visitor typed. at is when the server recorded it.
+// Vocabulary. A GUESS is one visitor's verdict on the two poems. Its
+// fields are the sheet's columns and the API's field names, most of
+// them tauction's words:
+//   dvid  device id: a uuid the visitor's browser mints once and keeps
+//   snym  the name the visitor typed, shown to everyone who guesses
+//   apai  A's probability of being AI: the visitor's chance, in whole
+//         percent, that poem A is AI-generated
+//   bpai  B's probability of being AI, likewise
+//   tini  time-initial: when the server recorded the guess
+// apai and bpai run from 0 to 100 and are never 50 (the page makes
+// everyone lean).
 //
 // Deploying: `npm run deploy` from the repo (clasp). The /exec URL
 // never changes.
 
 const TAB = 'guesses';
 // The header row IS the schema: every row is read by position.
-const HEAD = ['id', 'name', 'a', 'b', 'at'];
-// How deep setup() makes the tab's grid. A guess needs a grid row to
+const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini'];
+// How deep a newborn tab's grid is made. A guess needs a grid row to
 // land in, so this is how many rows the tab can hold before record()
 // refuses.
 const ROWS = 10000;
-const NAME_MAX = 40;
+const SNYM_MAX = 40;
 // What crypto.randomUUID() mints: a lowercase version-4 uuid
-const ID_RE =
+const DVID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // What Date.prototype.toISOString() returns
-const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const TINI_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -40,11 +46,12 @@ function doPost(e) {
   return respond(function () {
     const req = JSON.parse(e.postData.contents);
     assert(req !== null && typeof req === 'object' && !Array.isArray(req)
-           && Object.keys(req).sort().join() === 'a,b,id,name',
+           && Object.keys(req).sort().join() === 'apai,bpai,dvid,snym',
            'the request is not a JSON object with exactly the fields'
-           + ' id, name, a, b: ' + JSON.stringify(req).slice(0, 80));
-    const guess = { id: req.id, name: req.name, a: req.a, b: req.b,
-                    at: new Date().toISOString() };
+           + ' dvid, snym, apai, bpai: '
+           + JSON.stringify(req).slice(0, 80));
+    const guess = { dvid: req.dvid, snym: req.snym, apai: req.apai,
+                    bpai: req.bpai, tini: new Date().toISOString() };
     checkGuess(guess, 'the request');
     return withLock(function () { return record(guess); });
   });
@@ -62,7 +69,7 @@ function respond(work) {
 }
 
 // One writer at a time: record() reads the tab, decides, then writes,
-// and two executions interleaving there could both record under one id
+// and two executions interleaving there could both record under one dvid
 // or both aim at the same row.
 function withLock(work) {
   const lock = LockService.getScriptLock();
@@ -73,26 +80,38 @@ function withLock(work) {
 // Throws unless g is a guess. whose names the suspect in the message:
 // "the request", or a row of the tab.
 function checkGuess(g, whose) {
-  assert(typeof g.id === 'string' && ID_RE.test(g.id),
-         whose + ': id is not a lowercase version-4 uuid');
-  assert(typeof g.name === 'string' && g.name.length <= NAME_MAX
-         && /\S/.test(g.name),
-         whose + ': name is not a string of 1 to ' + NAME_MAX
+  assert(typeof g.dvid === 'string' && DVID_RE.test(g.dvid),
+         whose + ': dvid is not a lowercase version-4 uuid');
+  assert(typeof g.snym === 'string' && g.snym.length <= SNYM_MAX
+         && /\S/.test(g.snym),
+         whose + ': snym is not a string of 1 to ' + SNYM_MAX
          + ' characters, at least one of them not a space');
-  ['a', 'b'].forEach(function (f) {
+  ['apai', 'bpai'].forEach(function (f) {
     assert(Number.isInteger(g[f]) && g[f] >= 0 && g[f] <= 100
            && g[f] !== 50,
            whose + ': ' + f + ' is not a whole number from 0 to 100'
            + ' other than 50');
   });
-  assert(typeof g.at === 'string' && AT_RE.test(g.at),
-         whose + ': at is not an ISO timestamp');
+  assert(typeof g.tini === 'string' && TINI_RE.test(g.tini),
+         whose + ': tini is not an ISO timestamp');
 }
 
+// The guesses tab, built by whichever request first finds it missing:
+// the header row (bold, frozen) on a grid ROWS deep. So a schema
+// migration is one act in the Sheet, deleting the tab (or renaming it,
+// to keep it for posterity), and the next request starts a fresh one.
+// The same goes for a tab deleted by accident: nothing here can tell
+// the two apart.
 function tab() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB);
-  assert(sh !== null, 'no "' + TAB + '" tab in this spreadsheet: run'
-         + ' setup() from the Apps Script editor');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(TAB);
+  if (sh === null) {
+    sh = ss.insertSheet(TAB);
+    sh.insertRowsAfter(sh.getMaxRows(), ROWS - sh.getMaxRows());
+    sh.getRange(1, 1, 1, HEAD.length).setValues([HEAD])
+      .setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
   return sh;
 }
 
@@ -101,7 +120,7 @@ function tab() {
 // invisible here, and rows that are blank in the schema's columns
 // below the last guess are not guesses. Anything else that isn't a
 // guess (a blank row between guesses, a hand-typed word where a chance
-// goes, two rows under one id) is refused by name, never skipped.
+// goes, two rows under one dvid) is refused by name, never skipped.
 function load(sh) {
   const grid = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1),
                            HEAD.length).getValues();
@@ -119,9 +138,9 @@ function load(sh) {
     checkGuess(g, 'row ' + (i + 2) + ' of the "' + TAB + '" tab');
     return g;
   });
-  const ids = guesses.map(function (g) { return g.id; });
-  const twin = ids.find(function (id, i) { return ids.indexOf(id) !== i; });
-  assert(twin === undefined, 'rows of the "' + TAB + '" tab share the id '
+  const dvids = guesses.map(function (g) { return g.dvid; });
+  const twin = dvids.find(function (d, i) { return dvids.indexOf(d) !== i; });
+  assert(twin === undefined, 'rows of the "' + TAB + '" tab share the dvid '
          + twin + ': delete all but one in the sheet');
   return guesses;
 }
@@ -135,14 +154,14 @@ function literal(v) {
 }
 
 // Record a guess and reply with every guess. FIRST WRITE WINS: a guess
-// arriving under an id that already has one changes nothing, and the
+// arriving under a dvid that already has one changes nothing, and the
 // reply lists the one on record. So a retried save is harmless, and a
 // second tab of the same browser can't overwrite the first tab's
 // guess. Call only inside withLock.
 function record(guess) {
   const sh = tab();
   const guesses = load(sh);
-  if (!guesses.some(function (g) { return g.id === guess.id; })) {
+  if (!guesses.some(function (g) { return g.dvid === guess.dvid; })) {
     const row = guesses.length + 2;
     assert(row <= sh.getMaxRows(), 'the "' + TAB + '" tab is full ('
            + sh.getMaxRows() + ' rows): add rows at the bottom of the'
@@ -158,19 +177,4 @@ function record(guess) {
     guesses.push(guess);
   }
   return { guesses: guesses };
-}
-
-// Run once from the Apps Script editor (function dropdown -> setup ->
-// Run). The first run asks for permission to edit this spreadsheet;
-// that grant is what lets the web app write on visitors' behalf.
-function setup() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  assert(ss.getSheetByName(TAB) === null, 'this spreadsheet already has'
-         + ' a "' + TAB + '" tab: rename or delete it before running'
-         + ' setup()');
-  const sh = ss.insertSheet(TAB);
-  sh.insertRowsAfter(sh.getMaxRows(), ROWS - sh.getMaxRows());
-  sh.getRange(1, 1, 1, HEAD.length).setValues([HEAD])
-    .setFontWeight('bold');
-  sh.setFrozenRows(1);
 }

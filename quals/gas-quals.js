@@ -4,8 +4,10 @@
 // is framed as a bug report would be: replicata (the steps), expectata
 // (what should happen). A failure prints the resultata.
 //
-// Vocabulary: a "guess" is one visitor's pair of chances, in percent,
-// that poem A and poem B are AI-generated, plus who and when.
+// Vocabulary (defined atop Code.gs): a GUESS is one visitor's verdict,
+// with fields dvid (their browser's uuid), snym (the name they typed),
+// apai and bpai (poem A's / poem B's probability of being AI, in whole
+// percent) and tini (when the server recorded it).
 //
 // Run: node quals/gas-quals.js
 'use strict';
@@ -24,9 +26,13 @@ function same(got, want, label) {
   ok(g === w, label + '\n  expected: ' + w + '\n  got:      ' + g);
 }
 
-// A spreadsheet nobody has run setup() on, and one somebody has
+const get = (gas) => reply(gas.doGet({ parameter: {} }));
+const post = (gas, body) => reply(gas.doPost({ postData: {
+  contents: typeof body === 'string' ? body : JSON.stringify(body) } }));
+// A spreadsheet the API has never touched, and one whose "guesses" tab
+// a first request has already built
 const virgin = () => makeGas();
-const fresh = () => { const gas = makeGas(); gas.setup(); return gas; };
+const fresh = () => { const gas = makeGas(); get(gas); return gas; };
 const peek = (gas, expr) => vm.runInContext(expr, gas);
 
 const reply = (out) => {
@@ -34,9 +40,6 @@ const reply = (out) => {
      'every reply is served as JSON; got mime ' + out.mime);
   return JSON.parse(out.body);
 };
-const get = (gas) => reply(gas.doGet({ parameter: {} }));
-const post = (gas, body) => reply(gas.doPost({ postData: {
-  contents: typeof body === 'string' ? body : JSON.stringify(body) } }));
 // the guesses tab's cells, header row included
 const cells = (gas) => gas.__ss.sheets.guesses.cells;
 // A refusal from Code.gs's own asserts reads "Error: ..." and names
@@ -48,55 +51,76 @@ const refused = (res, naming, label) => {
        + '\n  got:      ' + JSON.stringify(res));
 };
 
-// Browser ids are lowercase v4 uuids, as crypto.randomUUID() mints
-const id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
-const trixie = { id: id(1), name: 'Trixie', a: 72, b: 38 };
-const danny = { id: id(2), name: 'Danny', a: 10, b: 90 };
-const HEAD = ['id', 'name', 'a', 'b', 'at'];
+// A dvid is a lowercase v4 uuid, as crypto.randomUUID() mints
+const uuid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const trixie = { dvid: uuid(1), snym: 'Trixie', apai: 72, bpai: 38 };
+const danny = { dvid: uuid(2), snym: 'Danny', apai: 10, bpai: 90 };
+const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini'];
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 {
-  // Replicata: deploy the script on a new spreadsheet; before anyone
-  //   runs setup(), GET the guesses, then POST one.
-  // Expectata: both refuse, saying which tab is missing and to run
-  //   setup(); nothing creates the tab behind the operator's back.
+  // Replicata: deploy the script on a new spreadsheet, one with no
+  //   "guesses" tab, and GET the guesses. Then GET again.
+  // Expectata: nobody has guessed, and the first request leaves behind
+  //   a "guesses" tab whose first row is the schema, bold and frozen,
+  //   on a grid ROWS deep. No human builds it. The second request
+  //   finds it and builds nothing.
   const gas = virgin();
-  refused(get(gas), /"guesses" tab.*setup\(\)/,
-          'GET before setup() refuses with marching orders');
-  refused(post(gas, trixie), /"guesses" tab.*setup\(\)/,
-          'POST before setup() refuses with marching orders');
-  same(Object.keys(gas.__ss.sheets), [],
-       'a refused request creates no tab');
-}
-
-{
-  // Replicata: run setup() on a new spreadsheet.
-  // Expectata: a "guesses" tab whose first row is the schema, bold and
-  //   frozen, on a grid ROWS deep; and nobody has guessed.
-  const gas = fresh();
+  same(Object.keys(gas.__ss.sheets), [], 'a new spreadsheet has no tabs');
+  same(get(gas), { guesses: [] }, 'GET on a new spreadsheet lists no'
+       + ' guesses');
+  same(Object.keys(gas.__ss.sheets), ['guesses'],
+       'the first GET builds the "guesses" tab');
   const sh = gas.__ss.sheets.guesses;
-  same(sh.cells, [HEAD], 'setup() writes the header row and nothing else');
-  same(peek(gas, 'HEAD'), HEAD, 'the schema is id, name, a, b, at');
-  ok(sh.frozenRows === 1, 'setup() freezes the header row');
-  ok(sh.weights[1] === 'bold', 'setup() bolds the header row');
+  same(sh.cells, [HEAD], 'a new tab holds the header row and nothing else');
+  same(peek(gas, 'HEAD'), HEAD, 'the schema is dvid, snym, apai, bpai, tini');
+  ok(sh.frozenRows === 1, 'a new tab\'s header row is frozen');
+  ok(sh.weights[1] === 'bold', 'a new tab\'s header row is bold');
   ok(sh.maxRows === peek(gas, 'ROWS') && sh.maxRows === 10000,
-     'setup() grows the grid to ROWS = 10000 rows; got ' + sh.maxRows);
-  same(get(gas), { guesses: [] }, 'GET on a new tab lists no guesses');
+     'a new tab\'s grid is ROWS = 10000 rows deep; got ' + sh.maxRows);
+  same(get(gas), { guesses: [] }, 'a second GET still lists no guesses');
+  ok(gas.__ss.sheets.guesses === sh && sh.cells.length === 1,
+     'a second GET finds the tab and builds nothing');
 }
 
 {
-  // Replicata: run setup(), record a guess, run setup() again.
-  // Expectata: the second setup() throws, naming the existing tab, and
-  //   the recorded guess is untouched.
+  // Replicata: on a new spreadsheet, the very first request is a POST
+  //   of Trixie's guess.
+  // Expectata: the tab is built on the way, and her guess is row 2.
+  const gas = virgin();
+  const res = post(gas, trixie);
+  same(res.guesses.map((g) => g.snym), ['Trixie'],
+       'a first-ever POST is recorded');
+  same(cells(gas).map((r) => r[1]), ['snym', 'Trixie'],
+       'under a header row built on the way');
+}
+
+{
+  // Replicata: guesses are on record. The operator deletes the
+  //   "guesses" tab in the Sheet (which is the whole of a schema
+  //   migration). The page then GETs, and Danny guesses.
+  // Expectata: the next request builds a fresh, empty tab, and Danny's
+  //   guess is its row 2. Nobody runs anything by hand.
   const gas = fresh();
   post(gas, trixie);
-  const before = JSON.stringify(cells(gas));
-  let threw = '';
-  try { gas.setup(); } catch (err) { threw = String(err); }
-  ok(/^Error: .*already has a "guesses" tab/.test(threw),
-     'a second setup() refuses; got ' + JSON.stringify(threw));
-  ok(JSON.stringify(cells(gas)) === before,
-     'a refused setup() leaves the guesses alone');
+  delete gas.__ss.sheets.guesses;
+  same(get(gas), { guesses: [] },
+       'with the tab deleted, GET lists no guesses');
+  same(cells(gas), [HEAD], 'a fresh tab stands where the old one was');
+  same(post(gas, danny).guesses.map((g) => g.snym), ['Danny'],
+       'the next guess is the fresh tab\'s first');
+
+  // Replicata (continued): the operator instead RENAMES the tab, to
+  //   keep it for posterity ("guesses-old").
+  // Expectata: a fresh "guesses" tab is built beside it, and the
+  //   renamed tab keeps its rows.
+  gas.__ss.sheets['guesses-old'] = gas.__ss.sheets.guesses;
+  delete gas.__ss.sheets.guesses;
+  same(get(gas), { guesses: [] },
+       'with the tab renamed, GET lists no guesses');
+  same(gas.__ss.sheets['guesses-old'].cells.map((r) => r[1]),
+       ['snym', 'Danny'], 'the renamed tab keeps its rows');
+  same(cells(gas), [HEAD], 'a fresh tab is built beside it');
 }
 
 {
@@ -113,27 +137,27 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
      + JSON.stringify(res));
   ok(res.guesses.length === 1, 'the reply lists one guess');
   const g = res.guesses[0];
-  same([g.id, g.name, g.a, g.b], [trixie.id, 'Trixie', 72, 38],
+  same([g.dvid, g.snym, g.apai, g.bpai], [trixie.dvid, 'Trixie', 72, 38],
        'the reply carries the guess as sent');
-  ok(ISO.test(g.at) && t0 <= g.at && g.at <= t1,
-     'the guess is stamped with the server\'s ISO time; got ' + g.at);
+  ok(ISO.test(g.tini) && t0 <= g.tini && g.tini <= t1,
+     'the guess is stamped with the server\'s ISO time; got ' + g.tini);
   same(Object.keys(g), HEAD, 'a listed guess has exactly the schema\'s'
        + ' fields');
-  same(cells(gas), [HEAD, [trixie.id, 'Trixie', 72, 38, g.at]],
+  same(cells(gas), [HEAD, [trixie.dvid, 'Trixie', 72, 38, g.tini]],
        'row 2 holds the guess, chances as numbers');
   same(get(gas), res, 'GET afterwards lists the same guess');
 }
 
 {
   // Replicata: POST a guess from one browser, then POST a DIFFERENT
-  //   guess under the same id (a second tab that never saw the first).
+  //   guess under the same dvid (a second tab that never saw the first).
   // Expectata: first write wins. The second reply lists the first
   //   guess, and the sheet still has one data row.
   const gas = fresh();
   const first = post(gas, trixie);
-  const second = post(gas, { id: trixie.id, name: 'Trixie again',
-                             a: 5, b: 95 });
-  same(second, first, 'a second guess under the same id changes nothing');
+  const second = post(gas, { dvid: trixie.dvid, snym: 'Trixie again',
+                             apai: 5, bpai: 95 });
+  same(second, first, 'a second guess under the same dvid changes nothing');
   ok(cells(gas).length === 2, 'the sheet still holds one guess');
 }
 
@@ -153,11 +177,11 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const gas = fresh();
   const one = post(gas, trixie);
   const two = post(gas, danny);
-  same(one.guesses.map((g) => g.name), ['Trixie'],
+  same(one.guesses.map((g) => g.snym), ['Trixie'],
        'the first reply lists the first guess');
-  same(two.guesses.map((g) => g.name), ['Trixie', 'Danny'],
+  same(two.guesses.map((g) => g.snym), ['Trixie', 'Danny'],
        'the second reply lists both, in arrival order');
-  same(cells(gas).map((r) => r[1]), ['name', 'Trixie', 'Danny'],
+  same(cells(gas).map((r) => r[1]), ['snym', 'Trixie', 'Danny'],
        'the sheet holds both in arrival order');
 }
 
@@ -168,20 +192,20 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   // Expectata: each is recorded exactly as sent.
   const gas = fresh();
   const legal = [
-    { id: id(1), name: 'x', a: 0, b: 100 },
-    { id: id(2), name: 'n'.repeat(40), a: 49, b: 51 },
-    { id: id(3), name: '  padded  ', a: 100, b: 0 },
-    { id: id(4), name: 'Ζωή 🐝', a: 51, b: 49 },
+    { dvid: uuid(1), snym: 'x', apai: 0, bpai: 100 },
+    { dvid: uuid(2), snym: 'n'.repeat(40), apai: 49, bpai: 51 },
+    { dvid: uuid(3), snym: '  padded  ', apai: 100, bpai: 0 },
+    { dvid: uuid(4), snym: 'Ζωή 🐝', apai: 51, bpai: 49 },
   ];
   legal.forEach((g) => {
     const res = post(gas, g);
     ok(res.error === undefined, 'legal guess ' + JSON.stringify(g)
        + ' is recorded; got ' + JSON.stringify(res));
   });
-  same(get(gas).guesses.map((g) => [g.id, g.name, g.a, g.b]),
-       legal.map((g) => [g.id, g.name, g.a, g.b]),
+  same(get(gas).guesses.map((g) => [g.dvid, g.snym, g.apai, g.bpai]),
+       legal.map((g) => [g.dvid, g.snym, g.apai, g.bpai]),
        'legal extremes are listed exactly as sent');
-  ok(peek(gas, 'NAME_MAX') === 40, 'NAME_MAX is 40');
+  ok(peek(gas, 'SNYM_MAX') === 40, 'SNYM_MAX is 40');
 }
 
 {
@@ -195,38 +219,38 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const before = JSON.stringify(cells(gas));
   const but = (changes) => Object.assign({}, danny, changes);
   const without = (f) => { const g = but({}); delete g[f]; return g; };
-  const shape = /exactly the fields id, name, a, b/;
+  const shape = /exactly the fields dvid, snym, apai, bpai/;
   const bad = [
     ['null', 'null', shape],
     ['an array', '[]', shape],
     ['a number', '5', shape],
     ['a string', '"guess"', shape],
     ['an empty object', {}, shape],
-    ['no id', without('id'), shape],
-    ['no name', without('name'), shape],
-    ['no a', without('a'), shape],
-    ['no b', without('b'), shape],
-    ['an extra field', but({ at: '2026-11-27T00:00:00.000Z' }), shape],
-    ['a non-string id', but({ id: 7 }), /\bid\b/],
-    ['an uppercase id',
-     but({ id: 'ABCDEF00-0000-4000-8000-000000000002' }), /\bid\b/],
-    ['an overlong id', but({ id: danny.id + '0' }), /\bid\b/],
-    ['an id that is no uuid', but({ id: 'danny' }), /\bid\b/],
+    ['no dvid', without('dvid'), shape],
+    ['no snym', without('snym'), shape],
+    ['no apai', without('apai'), shape],
+    ['no bpai', without('bpai'), shape],
+    ['an extra field', but({ tini: '2026-11-27T00:00:00.000Z' }), shape],
+    ['a non-string dvid', but({ dvid: 7 }), /\bdvid\b/],
+    ['an uppercase dvid',
+     but({ dvid: 'ABCDEF00-0000-4000-8000-000000000002' }), /\bdvid\b/],
+    ['an overlong dvid', but({ dvid: danny.dvid + '0' }), /\bdvid\b/],
+    ['a dvid that is no uuid', but({ dvid: 'danny' }), /\bdvid\b/],
     ['a version-1 uuid',
-     but({ id: '00000000-0000-1000-8000-000000000002' }), /\bid\b/],
-    ['an empty id', but({ id: '' }), /\bid\b/],
-    ['a non-string name', but({ name: 42 }), /\bname\b/],
-    ['an empty name', but({ name: '' }), /\bname\b/],
-    ['a name of spaces', but({ name: '   ' }), /\bname\b/],
-    ['a 41-character name', but({ name: 'n'.repeat(41) }), /\bname\b/],
-    ['a on the fence', but({ a: 50 }), /\ba\b/],
-    ['b on the fence', but({ b: 50 }), /\bb\b/],
-    ['a below 0', but({ a: -1 }), /\ba\b/],
-    ['b above 100', but({ b: 101 }), /\bb\b/],
-    ['a fractional a', but({ a: 72.5 }), /\ba\b/],
-    ['a as a string', but({ a: '72' }), /\ba\b/],
-    ['b as null', but({ b: null }), /\bb\b/],
-    ['b as a boolean', but({ b: true }), /\bb\b/],
+     but({ dvid: '00000000-0000-1000-8000-000000000002' }), /\bdvid\b/],
+    ['an empty dvid', but({ dvid: '' }), /\bdvid\b/],
+    ['a non-string snym', but({ snym: 42 }), /\bsnym\b/],
+    ['an empty snym', but({ snym: '' }), /\bsnym\b/],
+    ['a snym of spaces', but({ snym: '   ' }), /\bsnym\b/],
+    ['a 41-character snym', but({ snym: 'n'.repeat(41) }), /\bsnym\b/],
+    ['apai on the fence', but({ apai: 50 }), /\bapai\b/],
+    ['bpai on the fence', but({ bpai: 50 }), /\bbpai\b/],
+    ['apai below 0', but({ apai: -1 }), /\bapai\b/],
+    ['bpai above 100', but({ bpai: 101 }), /\bbpai\b/],
+    ['a fractional apai', but({ apai: 72.5 }), /\bapai\b/],
+    ['apai as a string', but({ apai: '72' }), /\bapai\b/],
+    ['bpai as null', but({ bpai: null }), /\bbpai\b/],
+    ['bpai as a boolean', but({ bpai: true }), /\bbpai\b/],
   ];
   bad.forEach(([what, body, naming]) => {
     refused(post(gas, body), naming, 'a guess with ' + what
@@ -256,18 +280,18 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
                  '2026-11-28', "'t Hooft", "''", 'a,b', 'say "hi"',
                  '<img src=x onerror=alert(1)>', 'two\nlines', '\ttab'];
   names.forEach((name, i) => {
-    const res = post(gas, { id: id(i + 1), name, a: 60, b: 40 });
+    const res = post(gas, { dvid: uuid(i + 1), snym: name, apai: 60, bpai: 40 });
     ok(res.error === undefined, 'name ' + JSON.stringify(name)
        + ' is recorded; got ' + JSON.stringify(res));
   });
-  same(get(gas).guesses.map((g) => g.name), names,
+  same(get(gas).guesses.map((g) => g.snym), names,
        'tricky names are listed as the exact characters sent');
   same(cells(gas).slice(1).map((r) => r[1]), names,
        'tricky names sit in the sheet as the exact characters sent');
   same(cells(gas).slice(1).map((r) => [typeof r[0], typeof r[2],
                                        typeof r[3], typeof r[4]]),
        names.map(() => ['string', 'number', 'number', 'string']),
-       'ids and timestamps stay strings, chances stay numbers');
+       'dvids and timestamps stay strings, chances stay numbers');
 }
 
 {
@@ -289,7 +313,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   //   lock is released after a success and after a refusal; and a busy
   //   lock is a refusal, not a second writer.
   const gas = fresh();
-  gas.__world.writes.length = 0;  // setup()'s own writes aren't requests
+  gas.__world.writes.length = 0;  // the tab's own birth isn't a guess
   post(gas, trixie);
   ok(gas.__world.writes.length === 1
      && gas.__world.writes.every((w) => w.locked),
@@ -302,7 +326,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   ok(gas.__world.lock.held === false,
      'the lock is released after a refusal thrown while it was held');
   gas.__world.lock.held = true;  // another execution is mid-write
-  const res = post(gas, { id: id(3), name: 'Gabe', a: 20, b: 80 });
+  const res = post(gas, { dvid: uuid(3), snym: 'Gabe', apai: 20, bpai: 80 });
   ok(typeof res.error === 'string' && /Lock timeout/.test(res.error),
      'a busy lock refuses the save; got ' + JSON.stringify(res));
   ok(gas.__world.lock.held === true,
@@ -316,19 +340,19 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   //   do about it; the full sheet is untouched. A repeat of a recorded
   //   guess still gets its list back.
   const gas = fresh();
-  const at = '2026-11-27T00:00:00.000Z';
+  const tini = '2026-11-27T00:00:00.000Z';
   const sh = gas.__ss.sheets.guesses;
   for (let n = 1; n < sh.maxRows; n++) {
-    sh.cells.push([id(n), 'n' + n, 60, 40, at]);
+    sh.cells.push([uuid(n), 'n' + n, 60, 40, tini]);
   }
   ok(sh.cells.length === sh.maxRows, 'the grid is full');
   const before = JSON.stringify(sh.cells);
-  refused(post(gas, { id: id(sh.maxRows), name: 'late', a: 60, b: 40 }),
+  refused(post(gas, { dvid: uuid(sh.maxRows), snym: 'late', apai: 60, bpai: 40 }),
           /"guesses" tab is full \(10000 rows\).*add rows/,
           'a guess past the grid\'s last row is refused with marching'
             + ' orders');
   ok(JSON.stringify(sh.cells) === before, 'a full sheet is left untouched');
-  ok(post(gas, { id: id(1), name: 'n1', a: 60, b: 40 }).guesses.length
+  ok(post(gas, { dvid: uuid(1), snym: 'n1', apai: 60, bpai: 40 }).guesses.length
      === sh.maxRows - 1, 'an earlier guesser still gets the list back');
 }
 
@@ -340,7 +364,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const gas = fresh();
   post(gas, trixie);
   cells(gas)[0][1] = 'who';
-  const drift = /schema drift.*\[id, who, a, b, at\].*\[id, name, a, b, at\]/;
+  const drift = /schema drift.*\[dvid, who, apai, bpai, tini\].*\[dvid, snym, apai, bpai, tini\]/;
   refused(get(gas), drift, 'GET refuses a hand-edited header row');
   refused(post(gas, danny), drift, 'POST refuses a hand-edited header row');
   ok(cells(gas).length === 2, 'no guess is written under a drifted header');
@@ -349,18 +373,18 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 {
   // Replicata: someone hand-edits the sheet's rows: blanks out a row in
   //   the middle; types a word into a chance; puts a chance on the
-  //   fence; pastes a second row under an existing id.
+  //   fence; pastes a second row under an existing dvid.
   // Expectata: for each, GET refuses and names the offending row (or
-  //   the shared id), instead of listing rows that aren't guesses.
-  const at = '2026-11-27T00:00:00.000Z';
+  //   the shared dvid), instead of listing rows that aren't guesses.
+  const tini = '2026-11-27T00:00:00.000Z';
   const seeded = () => {
     const gas = fresh();
-    cells(gas).push([id(1), 'Trixie', 72, 38, at], [id(2), 'Danny', 10, 90, at],
-                    [id(3), 'Gabe', 20, 80, at]);
+    cells(gas).push([uuid(1), 'Trixie', 72, 38, tini], [uuid(2), 'Danny', 10, 90, tini],
+                    [uuid(3), 'Gabe', 20, 80, tini]);
     return gas;
   };
   let gas = seeded();
-  same(get(gas).guesses.map((g) => g.name), ['Trixie', 'Danny', 'Gabe'],
+  same(get(gas).guesses.map((g) => g.snym), ['Trixie', 'Danny', 'Gabe'],
        'well-formed hand-entered rows are listed');
   gas = seeded();
   cells(gas)[2] = ['', '', '', '', ''];
@@ -368,17 +392,17 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
           'a blank row between guesses is refused by row number');
   gas = seeded();
   cells(gas)[3][2] = 'seventy';
-  refused(get(gas), /row 4 of the "guesses" tab.*\ba\b/,
+  refused(get(gas), /row 4 of the "guesses" tab.*\bapai\b/,
           'a chance that is a word is refused by row number and field');
   gas = seeded();
   cells(gas)[1][3] = 50;
-  refused(get(gas), /row 2 of the "guesses" tab.*\bb\b/,
+  refused(get(gas), /row 2 of the "guesses" tab.*\bbpai\b/,
           'a hand-entered chance on the fence is refused');
   gas = seeded();
-  cells(gas)[3][0] = id(1);
-  refused(get(gas), /share the id 00000000-0000-4000-8000-000000000001/,
-          'two rows under one id are refused, naming the id');
-  refused(post(gas, danny), /share the id/,
+  cells(gas)[3][0] = uuid(1);
+  refused(get(gas), /share the dvid 00000000-0000-4000-8000-000000000001/,
+          'two rows under one dvid are refused, naming it');
+  refused(post(gas, danny), /share the dvid/,
           'POST refuses the same corrupted sheet');
 }
 
@@ -396,12 +420,12 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
     while (sh.cells[r].length < 6) sh.cells[r].push('');
     sh.cells[r][5] = 'note ' + (r + 1);
   }
-  same(get(gas).guesses.map((g) => g.name), ['Trixie'],
+  same(get(gas).guesses.map((g) => g.snym), ['Trixie'],
        'side-column notes below the guesses are not guesses');
   const res = post(gas, danny);
-  same(res.guesses.map((g) => g.name), ['Trixie', 'Danny'],
+  same(res.guesses.map((g) => g.snym), ['Trixie', 'Danny'],
        'a guess is recorded beside the notes');
-  same(sh.cells[2].slice(0, 2), [danny.id, 'Danny'],
+  same(sh.cells[2].slice(0, 2), [danny.dvid, 'Danny'],
        'the new guess lands in row 3, right under the last guess');
   ok(sh.cells[2][5] === 'note 3' && sh.cells[49][5] === 'note 50',
      'the notes are untouched');
