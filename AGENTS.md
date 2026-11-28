@@ -63,6 +63,15 @@ artifact "A Tricksy Turing Test", whose data store this replaces.
   wins. The `SHEET` constant beside it is the Sheet's id, for the
   pulse.
 
+The answer is in the page's source in plain text: `KEY` (which poem
+is Claude's, and the two bylines) and `<template id="notes">` (the
+notes under the table at the reveal). The page asks visitors to play
+fair, and that covers reading the source (dreev, 2026-11-28: "it goes
+without saying that you shouldn't look at the page source"). Until
+then the key was base64-encoded, as the claude.ai artifact had it,
+which kept dreev's own copy in the notes out of reach of grep and of
+hand edits.
+
 Prior art: ~/lab/tauction is the same architecture at ten times the
 size. Its AGENTS.md holds measured Apps Script latency ("THE /EXEC
 TAX") and an appendix on making a Sheet writable from a static site.
@@ -98,7 +107,7 @@ break them. The exceptions are functional words: the verdict ("AI",
 in the table's cells, and the same two words in the corner labels.
 
 What earns a qual: logic; promises that must hold across states,
-screen sizes, color schemes or tab stops, which one look can't cover
+screen sizes or tab stops, which one look can't cover
 (red means LLM, legibility, no overflow, focus rings alike); and pairs
 of things that can drift apart unseen (og:description and the lede,
 maxlength and `SNYM_MAX`, preview.png and the page). What doesn't: a
@@ -257,6 +266,23 @@ found). The pictures qual therefore draws up to three times and takes
 one matching drawing as proof. When it fails: `npm run pics`, look,
 commit.
 
+## Colors: one scheme, one code
+
+- No dark mode (dreev, 2026-11-28: "can we just kill dark mode
+  altogether? i don't want to always have to double the amount of
+  style fussing"). `color-scheme: light`, and no `light-dark()`. A qual
+  checks that every color on the revealed page is the same when the
+  visitor's system prefers dark.
+- Human is emoji-yellow and AI is red, everywhere: the square shades
+  from `--human` (#ffcc4d, both human) to `--llm` (red, both AI); the
+  stick figures are yellow and red; the table's cells are tinted
+  `--hu` (pale yellow) and `--ai` (pale pink). The favicon's square
+  shades the same way.
+- For red-green colorblind readers the square still runs from light to
+  dark (about 4:1 to 6:1 end to end), but the table's two tints differ
+  for them mostly as yellow against gray, with almost no difference in
+  lightness. The words in the cells carry the meaning either way.
+
 ## Accuracy points
 
 People are shown accuracy points (`accuracy` in the code): 1000 minus
@@ -294,12 +320,16 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
   ([WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)),
   judged at the least favorable point of the gradient behind it
   ([WebAIM](https://webaim.org/articles/contrast/)). A qual checks
-  that in each corner, in both schemes. At rest the labels are under
+  that in each corner. At rest the labels are under
   that line on purpose: about 2:1 on the mid-tones.
 - Two dashed lines mark 50% on each axis, where the dot may not rest.
 - The axes are labeled in cartoon, after a sketch of dreev's: each
-  runs from a person, at the human end, to a robot, at the AI end,
-  with the poem's name in the middle and an arrow to each picture.
+  runs from a stick-figure person, at the human end, to a stick-figure
+  robot, at the AI end, with the poem's name in the middle and an arrow
+  to each figure ([EMO]). The figures are SVG symbols (`#human`,
+  `#robot`) drawn once and used on both axes, in lines of their own
+  color: the person in human-yellow (9:1 on the desk), the robot in
+  `--llmd` (6.4:1). A qual checks each figure's 3:1 against the desk.
   Poem A's lies under the square; poem B's is the same line stood up
   against the square's left side, its pictures turned back upright.
   They are for the eye (`aria-hidden`). On a screen under 540px wide
@@ -307,8 +337,13 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
 - The untouched dot asks to be dragged: a grab cursor, and a pulse
   until it first moves (none under reduced motion).
 - After the reveal the square is a plot with three marks: the
-  visitor's dot, a yellow dot for each other person, and a star at the
-  true corner, painted over everything. A legend shows the three
+  visitor's dot, a white dot for each other person (white since yellow
+  came to mean human), and a star at the true corner, painted over
+  everything. Other people's dots can sit anywhere, so a qual checks
+  that each one's fill or edge has 3:1 against the square at both ends
+  of its gradient and between them. The star passes that only where it
+  sits now (top left, 5.3:1 for its edge): in a "both AI" corner it
+  would be about 2.5:1 for both fill and edge. A legend shows the three
   marks with dreev's words: to the right of the square, halfway up it,
   where the page is 880px wide or more, and under the square otherwise.
   There is no arrow and no boxed label.

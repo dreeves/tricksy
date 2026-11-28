@@ -22,13 +22,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
+/* One color scheme only: the page looks the same whatever scheme the visitor's system prefers (dreev, 2026-11-28). "Human" is emoji-yellow (--human, and the table's paler --hu); "AI" is the red (--llm, and the table's paler --ai). */
 /* VOICE occasion, hushed: a parlour game for a literature professor
    IDEA an open poetry pamphlet on a dark desk, two facing pages, the answer under seal
    PICTURE the spread itself, then a square of odds that shades from paper to red, a red seal stamped on the machine's page at the reveal
    COLOUR slate desk ground, white paper, black ink, one Bohemian red for the seal and the chosen button
    TYPE EB Garamond for poems and titles + Hanken Grotesk for controls and notes
    LAYOUT laptop: title and question on the desk, the spread across the width, the odds square under it; phone: title, page A, page B, square */
-:root{color-scheme:light dark;--desk:light-dark(#2a2f35,#111316);--paper:light-dark(#ffffff,#1c1f23);--ink:light-dark(#151515,#e9e7e2);--soft:light-dark(#5e646b,#a2a7ad);--deskink:#eef0f2;--desksoft:#b9bfc6;--rule:light-dark(#d9d9d6,#33383e);--red:light-dark(#b8122a,#e2475b);--llm:light-dark(#b8122a,#ff6b7d);--llmd:#ff8f99;--maybe:light-dark(#5a3fa6,#b9a7f5);--ai:light-dark(#f1d0d4,#5c343c);--hu:light-dark(#ffe58f,#5c4a14);--other:#ffd60a;--star:#3aa0ff;--mark:#1c1a12;--alert:#ff7a85}
+:root{color-scheme:light;--desk:#2a2f35;--paper:#ffffff;--ink:#151515;--soft:#5e646b;--deskink:#eef0f2;--desksoft:#b9bfc6;--rule:#d9d9d6;--red:#b8122a;--llm:#b8122a;--llmd:#ff8f99;--maybe:#5a3fa6;--ai:#f1d0d4;--hu:#ffe58f;--human:#ffcc4d;--other:#ffffff;--star:#3aa0ff;--mark:#1c1a12;--alert:#ff7a85}
 *{box-sizing:border-box;min-width:0}
 /* (hidden means hidden, whatever display a class gives) */
 [hidden]{display:none!important}
@@ -73,14 +74,17 @@ a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-und
 .plot{position:relative}
 /* The axis labels. Each is one line: a picture at either end, the poem's name in the middle, and an arrow from the name to each picture. Poem A's lies under the square. Poem B's is the same line stood up against the square's left side, reading bottom to top, with its two pictures turned back upright. */
 .axis{display:flex;align-items:center;gap:9px;font:600 16px/1.2 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap}
-.axis .end{font-size:24px;line-height:1}
+/* The stick figures: drawn in lines of their own color, the person in human-yellow and the robot in the red that reads on the desk. */
+.fig{display:block;width:28px;height:28px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.fig.hu{color:var(--human)}
+.fig.ai{color:var(--llmd)}
 .arrow{flex:1;height:2px;border-radius:1px;background:currentColor;position:relative}
 .arrow::after{content:"";position:absolute;right:1px;top:50%;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)}
 .arrow.back::after{right:auto;left:1px;transform:translateY(-50%) rotate(-135deg)}
 .xax{margin:8px 0 0}
 .yax{position:absolute;left:0;top:100%;width:100%;transform-origin:0 0;transform:rotate(-90deg) translateY(calc(-100% - 16px))}
 .yax .end{transform:rotate(90deg)}
-.pad{position:relative;aspect-ratio:1/1;width:100%;border-radius:3px;background:linear-gradient(to top right,var(--paper),var(--llm));box-shadow:0 0 0 1px var(--rule),0 10px 24px rgba(0,0,0,.3);touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none;isolation:isolate;container-type:inline-size}
+.pad{position:relative;aspect-ratio:1/1;width:100%;border-radius:3px;background:linear-gradient(to top right,var(--human),var(--llm));box-shadow:0 0 0 1px var(--rule),0 10px 24px rgba(0,0,0,.3);touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none;isolation:isolate;container-type:inline-size}
 /* Two dashed lines mark the middle of each axis: the fence, where the dot may not rest. They lie under everything else in the square. */
 .pad::before,.pad::after{content:"";position:absolute;z-index:-1;pointer-events:none;opacity:.45}
 .pad::before{left:50%;top:0;bottom:0;border-left:1px dashed var(--ink);transform:translateX(-.5px)}
@@ -194,7 +198,7 @@ button.anew:hover{background:none;opacity:.9}
 <body>
 <!-- Shown, pinned to the top of the page, when the page's script hits an error it did not expect. Says that the page has broken and that the text after it is the error; could ask the visitor to tell dreev what it says. -->
 <p class="crash" id="crash" role="alert" hidden>Error! Tell dreev you saw ERROR 0146: <span class="llm" id="crashwhy"></span></p>
-<svg class="defs" aria-hidden="true"><symbol id="starshape" viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.5 7.1 1-5.2 4.9 1.3 7L12 17.8l-6.3 3.4 1.3-7-5.2-4.9 7.1-1z"/></symbol></svg>
+<svg class="defs" aria-hidden="true"><symbol id="starshape" viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.5 7.1 1-5.2 4.9 1.3 7L12 17.8l-6.3 3.4 1.3-7-5.2-4.9 7.1-1z"/></symbol><symbol id="human" viewBox="0 0 24 24"><circle cx="12" cy="4.6" r="3"/><path d="M12 7.6V15M12 10l-5 3.4M12 10l5 3.4M12 15l-4.2 6.4M12 15l4.2 6.4"/></symbol><symbol id="robot" viewBox="0 0 24 24"><path d="M12 1.2v2M12 9.4v1.2M7.4 11.8H5v3.6M16.6 11.8H19v3.6M10.2 16.6v4.8h-1.6M13.8 16.6v4.8h1.6"/><rect x="7.6" y="3.2" width="8.8" height="6.2" rx="1.2"/><rect x="7.4" y="10.6" width="9.2" height="6" rx="1"/><circle cx="12" cy="1" r=".9" fill="currentColor" stroke="none"/><circle cx="10.3" cy="6.2" r=".9" fill="currentColor" stroke="none"/><circle cx="13.7" cy="6.2" r=".9" fill="currentColor" stroke="none"/></symbol></svg>
 <header class="band"><div class="wrap head">
 <div class="intro">
 <h1>A Tricksy Turing Test</h1>
@@ -279,7 +283,7 @@ Without googling or pangramming, can you tell whether these two poems are human-
 <!-- <p class="q" id="howto">Drag this dot to indicate your confidence. For example, if you’re 100% sure both poems are human, drag it all the way to the bottom left. If you’re 100% sure they’re both AI, drag to the bright red corner. Et cetera. Note that it doesn’t let you stay perfectly on the fence, you have to at least lean slightly AI or slightly human for each poem.</p> -->
 <!-- The axes, labeled in cartoon after dreev's sketch: each runs from a person, at the human end, to a robot, at the AI end. Poem B's runs up the left side of the square and poem A's under it. They are for the eye: the square's own label tells screen readers which keys move which poem. -->
 <div class="plot">
-<div class="axis yax" aria-hidden="true"><span class="end">🧑</span><span class="arrow back"></span><span>Poem B</span><span class="arrow"></span><span class="end">🤖</span></div>
+<div class="axis yax" aria-hidden="true"><span class="end"><svg class="fig hu" viewBox="0 0 24 24"><use href="#human"/></svg></span><span class="arrow back"></span><span>Poem B</span><span class="arrow"></span><span class="end"><svg class="fig ai" viewBox="0 0 24 24"><use href="#robot"/></svg></span></div>
 <div id="pad" class="pad" tabindex="0" role="application" aria-label="Claude: The square sets how likely each poem is to be AI-generated, and which keys move the dot: the left and right arrows change poem A, up and down change poem B, and Shift moves in steps of ten." aria-describedby="read">
 <div class="hit"></div>
 <span class="corner tl">Poem B is AI<br>A is human</span><span class="corner tr">Both AI</span><span class="corner bl">Both<br>human</span><span class="corner br">Poem A is AI<br>B is human</span>
@@ -288,7 +292,7 @@ Without googling or pangramming, can you tell whether these two poems are human-
 <div class="star" id="star" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#starshape"/></svg></div>
 </div>
 </div>
-<div class="axis xax" aria-hidden="true"><span class="end">🧑</span><span class="arrow back"></span><span>Poem A</span><span class="arrow"></span><span class="end">🤖</span></div>
+<div class="axis xax" aria-hidden="true"><span class="end"><svg class="fig hu" viewBox="0 0 24 24"><use href="#human"/></svg></span><span class="arrow back"></span><span>Poem A</span><span class="arrow"></span><span class="end"><svg class="fig ai" viewBox="0 0 24 24"><use href="#robot"/></svg></span></div>
 <!-- The legend, shown with the answer. Its words are dreev's; its marks are the square's own. -->
 <ul class="legend" id="legend" hidden>
 <li><span class="dot"></span>Your prediction</li>
@@ -305,6 +309,12 @@ Without googling or pangramming, can you tell whether these two poems are human-
 <div class="small" id="fail" hidden><p id="why"></p><button id="gShow" type="button" class="quiet llm">Show the answer anyway</button></div>
 </section>
 <section id="reveal" hidden aria-live="polite"></section>
+<!-- The notes that go under the table at the reveal. They wait here, unrendered, until then. -->
+<template id="notes">
+<p><b>Poem A</b> is '<a href="https://rpo.library.utoronto.ca/content/mnemosyne">Mnemosyne</a>' by <a href="https://en.wikipedia.org/wiki/Trumbull_Stickney">Trumbull Stickney</a> (1874-1904).</p>
+<p><b>Poem B</b> is sloptasmagoria, i.e., by Claude Opus 5.5, November 2026.</p>
+<p>Claude explains that it chose the Stickney poem because it's in the public domain, considered extremely high quality (by the likes of Harold Bloom apparently), but is little known. Claude goes on: "<span class="llm">Then three fresh instances of Claude, given only the brief and never shown Stickney’s poem, each wrote one. A fourth, also kept from Stickney’s poem, picked B on craft, with no edits. Two of the three writers, working separately, hit on the same premise (a schoolteacher saying the country is shaped like an animal); the third wrote about a border where trains changed their wheels. The brief: ‘a country that now exists only in the speaker’s memory; 20 to 28 lines; rhymed and metered, every line scanning; diction plausible for any time from 1900 to today, with no proper names of real places or people; concrete images and natural word order; none of the stock moves of AI or greeting-card verse’</span>"</p>
+</template>
 </div></main>
 
 <section id="after" class="band" hidden><div class="wrap">
@@ -433,7 +443,14 @@ After that is an elaborate case file on all the allusions (and then some?) in Ba
 const crash=why=>{document.getElementById("crashwhy").textContent=String(why);document.getElementById("crash").hidden=false};
 addEventListener("error",e=>crash(e.error||e.message));
 addEventListener("unhandledrejection",e=>crash(e.reason));
-const D="eyJhaSI6ICJCIiwgImFpV2hvIjogIkNsYXVkZSwgTm92ZW1iZXIgMjAyNiIsICJodVdobyI6ICJUcnVtYnVsbCBTdGlja25leSwgMTkwMiIsICJub3RlcyI6ICI8cD48Yj5Qb2VtIEE8L2I+IGlzICc8YSBocmVmPVwiaHR0cHM6Ly9ycG8ubGlicmFyeS51dG9yb250by5jYS9jb250ZW50L21uZW1vc3luZVwiPk1uZW1vc3luZTwvYT4nIGJ5IDxhIGhyZWY9XCJodHRwczovL2VuLndpa2lwZWRpYS5vcmcvd2lraS9UcnVtYnVsbF9TdGlja25leVwiPlRydW1idWxsIFN0aWNrbmV5PC9hPiAoMTg3NC0xOTA0KS48L3A+PHA+PGI+UG9lbSBCPC9iPiBpcyBieSBDbGF1ZGUgT3B1cyA1LjUsIE5vdmVtYmVyIDIwMjYuPC9wPjxwPkNsYXVkZSBleHBsYWlucyB0aGF0IGl0IGNob3NlIHRoZSBTdGlja25leSBwb2VtIGJlY2F1c2UgaXQncyBpbiB0aGUgcHVibGljIGRvbWFpbiwgY29uc2lkZXJlZCBleHRyZW1lbHkgaGlnaCBxdWFsaXR5IChieSB0aGUgbGlrZXMgb2YgSGFyb2xkIEJsb29tIGFwcGFyZW50bHkpLCBidXQgaXMgbGl0dGxlIGtub3duLiBDbGF1ZGUgZ29lcyBvbjogXCI8c3BhbiBjbGFzcz1cImxsbVwiPlRoZW4gdGhyZWUgZnJlc2ggaW5zdGFuY2VzIG9mIENsYXVkZSwgZ2l2ZW4gb25seSB0aGUgYnJpZWYgYW5kIG5ldmVyIHNob3duIFN0aWNrbmV54oCZcyBwb2VtLCBlYWNoIHdyb3RlIG9uZS4gQSBmb3VydGgsIGFsc28ga2VwdCBmcm9tIFN0aWNrbmV54oCZcyBwb2VtLCBwaWNrZWQgQiBvbiBjcmFmdCwgd2l0aCBubyBlZGl0cy4gVHdvIG9mIHRoZSB0aHJlZSB3cml0ZXJzLCB3b3JraW5nIHNlcGFyYXRlbHksIGhpdCBvbiB0aGUgc2FtZSBwcmVtaXNlIChhIHNjaG9vbHRlYWNoZXIgc2F5aW5nIHRoZSBjb3VudHJ5IGlzIHNoYXBlZCBsaWtlIGFuIGFuaW1hbCk7IHRoZSB0aGlyZCB3cm90ZSBhYm91dCBhIGJvcmRlciB3aGVyZSB0cmFpbnMgY2hhbmdlZCB0aGVpciB3aGVlbHMuIFRoZSBicmllZjog4oCYYSBjb3VudHJ5IHRoYXQgbm93IGV4aXN0cyBvbmx5IGluIHRoZSBzcGVha2Vy4oCZcyBtZW1vcnk7IDIwIHRvIDI4IGxpbmVzOyByaHltZWQgYW5kIG1ldGVyZWQsIGV2ZXJ5IGxpbmUgc2Nhbm5pbmc7IGRpY3Rpb24gcGxhdXNpYmxlIGZvciBhbnkgdGltZSBmcm9tIDE5MDAgdG8gdG9kYXksIHdpdGggbm8gcHJvcGVyIG5hbWVzIG9mIHJlYWwgcGxhY2VzIG9yIHBlb3BsZTsgY29uY3JldGUgaW1hZ2VzIGFuZCBuYXR1cmFsIHdvcmQgb3JkZXI7IG5vbmUgb2YgdGhlIHN0b2NrIG1vdmVzIG9mIEFJIG9yIGdyZWV0aW5nLWNhcmQgdmVyc2XigJk8L3NwYW4+XCI8L3A+In0=";
+// KEY: the answer, in plain sight. The page asks visitors to play fair
+// ("no googling, no pangramming"), and that covers reading the source
+// (dreev, 2026-11-28: "it goes without saying that you shouldn't look
+// at the page source"). ai is the poem Claude wrote; aiWho and huWho
+// are the bylines that go under the two poems at the reveal. The notes
+// under the table at the reveal are the <template id="notes"> in the
+// page.
+const KEY={ai:"B",aiWho:"Claude, November 2026",huWho:"Trumbull Stickney, 1902"};
 // The Apps Script web app in front of the Google Sheet of guesses
 // (apps-script/Code.gs). GET lists every guess; POST records one and
 // replies with the list.
@@ -443,7 +460,6 @@ const API="https://script.google.com/macros/s/AKfycbyJzDIwrrJx6tsaGTxokKD3urI6Pv
 // milliseconds, a revealed page looks for new guesses.
 const SHEET="12iPdJs573dy6AQeXmAu6_Csf5HJaGRF1u5KQNUqbduw";
 const POLL_MS=5000;
-const dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
 const $=id=>document.getElementById(id);
 const assert=(cond,msg)=>{if(!cond)throw new Error(msg)};
 // red(text): a span of text that an LLM wrote. The llm class, and the red
@@ -462,10 +478,8 @@ const clamp=v=>Math.min(100,Math.max(0,Math.round(v)));
 // wins, so one browser gets one guess.
 const DVID=localStorage.getItem("tricksy-dvid")||crypto.randomUUID();
 localStorage.setItem("tricksy-dvid",DVID);
-let K=null;
 let rows=[],loaded=false,stalled=false,phase="ask",cur={apai:50,bpai:50},pending=null,dragging=false;
-const key=()=>K||(K=JSON.parse(dec(D)));
-const truth=()=>{const ai=key().ai;return{apai:ai==="A"?100:0,bpai:ai==="B"?100:0}};
+const truth=()=>{const ai=KEY.ai;return{apai:ai==="A"?100:0,bpai:ai==="B"?100:0}};
 // accuracy: a guess's accuracy points, the number people are shown.
 // 1000 for exactly right, 0 for 50% on both poems, and below 0 for
 // worse than that, down to -3000 for exactly wrong. That is 1000 minus
@@ -582,11 +596,11 @@ function reveal(g,status){
   pad.classList.add("done");pad.setAttribute("aria-disabled","true");
   // (the name field and the button stay where they are, grayed)
   $("lock").disabled=true;$("snym").disabled=true;$("hint").textContent="";
-  const k=key(),ai=k.ai,hu=ai==="A"?"B":"A",t=truth();
+  const ai=KEY.ai,hu=ai==="A"?"B":"A",t=truth();
   for(const x of ["A","B"]){$("t"+x).classList.remove("maybe");$("x"+x).classList.remove("maybe")}
   for(const id of ["t","x","w"])$(id+ai).classList.add("llm");
-  $("w"+ai).textContent=k.aiWho;$("w"+ai).classList.add("on");
-  $("w"+hu).textContent=k.huWho;$("w"+hu).classList.add("on");
+  $("w"+ai).textContent=KEY.aiWho;$("w"+ai).classList.add("on");
+  $("w"+hu).textContent=KEY.huWho;$("w"+hu).classList.add("on");
   $("s"+ai).classList.add("on");
   // Reality, on the square: a star at the true corner. With it come
   // the other people's dots (see tally) and the legend that says which
@@ -594,7 +608,8 @@ function reveal(g,status){
   place($("star"),t.apai,t.bpai);$("star").hidden=false;$("legend").hidden=false;
   $("state").hidden=true;$("fail").hidden=true;
   const r=$("reveal");
-  r.innerHTML='<p class="verdict">Results</p><p class="note" id="rec"></p><div id="tally" class="note"><p></p><div class="scroll" aria-live="off"><table><thead><tr></tr></thead><tbody></tbody><tfoot></tfoot></table></div></div><div class="note" id="how">'+k.notes+'</div>';
+  r.innerHTML='<p class="verdict">Results</p><p class="note" id="rec"></p><div id="tally" class="note"><p></p><div class="scroll" aria-live="off"><table><thead><tr></tr></thead><tbody></tbody><tfoot></tfoot></table></div></div><div class="note" id="how"></div>';
+  $("how").append($("notes").content.cloneNode(true));
   $("rec").textContent=REC[status];
   // The table's headings. Each is a button: a click sorts by its
   // column, ascending, and a second click reverses that.

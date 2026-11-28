@@ -60,8 +60,8 @@ const API = lift(/const API="(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/
 const REC = vm.runInNewContext('(' + lift(/const REC=(\{[\s\S]*?\});/,
                                           'const REC={...}') + ')');
 // the answer key: which poem is the AI's, and the two bylines
-const KEY = JSON.parse(Buffer.from(lift(/const D="([^"]+)"/, 'const D="..."'),
-                                   'base64').toString('utf8'));
+const KEY = vm.runInNewContext('(' + lift(/const KEY=(\{[^}]*\});/,
+                                          'const KEY={...}') + ')');
 // the spreadsheet whose pulse the page takes, and how often it does
 const SHEET = lift(/const SHEET="([\w-]+)"/, 'const SHEET="<spreadsheet id>"');
 const POLL_MS = Number(lift(/const POLL_MS=(\d+);/,
@@ -702,8 +702,8 @@ const others = [
     //   it means: both AI at the top right, both human at the bottom
     //   left, and the two mixed verdicts at the other two. [COR] The
     //   labels are big and faint, a watermark, and each grows stronger
-    //   as the dot nears its corner; at full strength it is legible,
-    //   in light and dark schemes. The untouched dot invites a drag: a
+    //   as the dot nears its corner; at full strength it is legible.
+    //   The untouched dot invites a drag: a
     //   grab cursor, and a pulse that stops once it has moved. Under
     //   the square two sentences, one per poem, call each 50/50, their
     //   endings covered by a sticky note saying what to do, which
@@ -748,8 +748,13 @@ const others = [
         axes: [...document.querySelectorAll('.xax, .yax')].map((el) => ({
           axis: el.classList.contains('xax') ? 'x' : 'y',
           text: el.textContent, box: box(el),
-          parts: [...el.children].map((k) =>
-            ({ text: k.textContent.trim(), box: box(k) })),
+          parts: [...el.children].map((k) => {
+            const fig = k.querySelector('.fig');
+            return { text: k.textContent.trim(), box: box(k),
+                     figure: fig ? ['hu', 'ai'].find((c) => fig.classList.contains(c)) : null,
+                     stroke: fig ? getComputedStyle(fig).color : null };
+          }),
+          desk: getComputedStyle(document.body).backgroundColor,
           unheard: el.getAttribute('aria-hidden') === 'true',
           ink: getComputedStyle(el).color })),
         pad, reds: window.llmReds(),
@@ -887,12 +892,12 @@ const others = [
          + ' B\'s; got ' + JSON.stringify([ax.x.text, ax.y.text]));
     const middle = (b) => [(b.l + b.r) / 2, (b.t + b.b) / 2];
     const [padW, padH] = [v.pad.r - v.pad.l, v.pad.b - v.pad.t];
-    // (the ends of an axis label: where its robot is, and where the
-    // picture at its other end is)
+    // (the ends of an axis label: where its robot is, and where its
+    // person is. Each is a stick figure marked, as the table's cells
+    // are, "hu" or "ai".)
     const ends = (a) => {
-      const robot = a.parts.find((k) => k.text === '🤖');
-      const person = a.parts.find((k) => k !== robot && k.text !== ''
-                                         && !/\w/.test(k.text));
+      const robot = a.parts.find((k) => k.figure === 'ai');
+      const person = a.parts.find((k) => k.figure === 'hu');
       return { person: person ? middle(person.box) : null,
                robot: robot ? middle(robot.box) : null };
     };
@@ -913,6 +918,12 @@ const others = [
     ok(v.axes.every((a) => a.unheard && !v.reds.includes(a.ink)),
        'the axis labels are for the eye only, and not LLM-red; got '
          + JSON.stringify(v.axes.map((a) => [a.unheard, a.ink])));
+    // The figures are drawn in lines, so each needs 3:1 contrast with
+    // the desk behind it (WCAG 1.4.11, for graphics).
+    const figures = v.axes.flatMap((a) => a.parts.filter((k) => k.figure)
+      .map((k) => [k.figure, +contrast(rgbs(k.stroke)[0], rgbs(a.desk)[0]).toFixed(1)]));
+    ok(figures.length === 4 && figures.every(([, c]) => c >= 3),
+       'the four figures stand out from the desk; got ' + JSON.stringify(figures));
     same(v.fence, { upright: ['dashed', 50, 100], level: ['dashed', 50, 100],
                     inert: true, under: true },
          'two dashed lines cross the square at the middle of each axis');
@@ -1062,15 +1073,10 @@ const others = [
          'with the dot in the ' + own + ' corner its label is at full'
            + ' strength and the others are fainter than at rest; got '
            + JSON.stringify([calm, now]));
-      for (const scheme of ['dark', 'light']) {
-        await page.emulateMediaFeatures(
-          [{ name: 'prefers-color-scheme', value: scheme }]);
-        const full = legible(await look()).filter((lab) => lab.strength >= 0.99);
-        ok(full.length === 1 && full[0].contrast >= 3,
-           'at full strength, in a ' + scheme + ' scheme, the ' + own
-             + ' label has 3:1 contrast with the square behind it; got '
-             + JSON.stringify(full));
-      }
+      const full = legible(await look()).filter((lab) => lab.strength >= 0.99);
+      ok(full.length === 1 && full[0].contrast >= 3,
+         'at full strength the ' + own + ' label has 3:1 contrast with the'
+           + ' square behind it; got ' + JSON.stringify(full));
     }
     closeOut(world, 'the slider explains itself');
     await page.close();
@@ -1166,8 +1172,7 @@ const others = [
     // tinted. Text on a tint stays legible (4.5:1) and is not LLM-red,
     // being people's guesses in dreev's words. [YOU] Her own row, and
     // only hers, is highlighted: marked as current for screen readers
-    // and set in bold, with no "(you)" or other words added. All of it
-    // in light and dark schemes.
+    // and set in bold, with no "(you)" or other words added.
     same(s.mine, ranked(all).map((g) => g.snym === 'Trixie'),
          'her row alone is marked as her own');
     same(s.table[s.names.indexOf('Trixie')][0], 'Trixie',
@@ -1185,9 +1190,7 @@ const others = [
       return deg < 20 || deg >= 330 ? 'red' : deg >= 35 && deg < 70 ? 'yellow'
         : deg >= 80 && deg < 170 ? 'green' : 'other: ' + Math.round(deg);
     };
-    for (const scheme of ['dark', 'light']) {
-      await page.emulateMediaFeatures(
-        [{ name: 'prefers-color-scheme', value: scheme }]);
+    {
       const paint = await page.evaluate(() => {
         const css = (el) => getComputedStyle(el);
         const trs = [...document.querySelectorAll('#tally tbody tr')];
@@ -1202,31 +1205,31 @@ const others = [
         };
       });
       const tints = new Set(paint.rows.flatMap((c) => [c[1].bg, c[3].bg]));
-      same(tints.size, 2, scheme + ': two tints in all; got ' + [...tints]);
+      same(tints.size, 2, 'two tints in all; got ' + [...tints]);
       ranked(all).forEach((g, i) => {
         const c = paint.rows[i];
         same([c[1].bg === c[2].bg, c[3].bg === c[4].bg,
               tone(c[1].bg), tone(c[3].bg)],
              [true, true, g.apai > 50 ? 'red' : 'yellow',
               g.bpai > 50 ? 'red' : 'yellow'],
-             scheme + ': ' + g.snym + '\'s cells are tinted by the way each'
+             g.snym + '\'s cells are tinted by the way each'
                + ' guess leaned; got ' + JSON.stringify(c));
         ok(!tints.has(c[0].bg) && !tints.has(c[5].bg),
-           scheme + ': ' + g.snym + '\'s name and accuracy are not tinted');
+           g.snym + '\'s name and accuracy are not tinted');
         ok([1, 2, 3, 4].every((k) =>
           contrast(rgbs(c[k].ink)[0], rgbs(c[k].bg)[0]) >= 4.5),
-           scheme + ': ' + g.snym + '\'s tinted cells are legible; got '
+           g.snym + '\'s tinted cells are legible; got '
              + JSON.stringify(c));
         ok(c.every((cell) => cell.ink !== paint.red),
-           scheme + ': nothing in ' + g.snym + '\'s row is LLM-red');
+           'nothing in ' + g.snym + '\'s row is LLM-red');
       });
       ok(paint.heads.every((h) => h !== paint.red),
-         scheme + ': no heading is LLM-red; got ' + JSON.stringify(paint.heads));
+         'no heading is LLM-red; got ' + JSON.stringify(paint.heads));
       same(paint.rows.map((c) => c.every((cell) => cell.weight >= 600)),
            ranked(all).map((g) => g.snym === 'Trixie'),
-           scheme + ': her row alone is set in bold; got '
+           'her row alone is set in bold; got '
              + JSON.stringify(paint.rows.map((c) => c[0].weight)));
-      same(paint.reds, 0, scheme + ': nothing in the table is LLM-written');
+      same(paint.reds, 0, 'nothing in the table is LLM-written');
     }
     // A click on a column's heading sorts by that column, ascending,
     // and a second click reverses it. Ties keep their order of arrival.
@@ -1301,6 +1304,25 @@ const others = [
          'a certainty for each poem in each row, and in the average row');
     ok(said.pctHues.every((h) => h !== said.red),
        'no certainty in the tally is LLM-red; got ' + JSON.stringify(said));
+    // There is no dark mode (dreev, 2026-11-28: "can we just kill dark
+    // mode altogether?"): every color on the revealed page is the same
+    // whichever color scheme the visitor's system prefers.
+    const colors = () => page.evaluate(() => [...document.querySelectorAll('*')]
+      .map((el) => {
+        const c = getComputedStyle(el);
+        return (el.id || el.tagName) + ': ' + [c.color, c.backgroundColor,
+          c.borderTopColor, c.backgroundImage, c.fill, c.stroke].join(' | ');
+      }));
+    const inLight = await colors();
+    await page.emulateMediaFeatures(
+      [{ name: 'prefers-color-scheme', value: 'dark' }]);
+    const inDark = await colors();
+    await page.emulateMediaFeatures(
+      [{ name: 'prefers-color-scheme', value: 'light' }]);
+    const differ = inLight.findIndex((x, k) => x !== inDark[k]);
+    ok(differ === -1, 'the page looks the same to a visitor who prefers dark'
+       + ' colors; got, for the first element that differs: '
+       + JSON.stringify([inLight[differ], inDark[differ]]));
     // [LEG] On the square: her own dot, a bright dot for each other
     // person, and a star where reality is, at the true corner. A
     // legend says which mark is which, each line led by the mark
@@ -1326,15 +1348,23 @@ const others = [
                        mark: li.firstElementChild ? mark(li.firstElementChild) : null,
                        ink: css(li).color })) },
         red: window.llmReds()[0],
+        gradient: css($('pad')).backgroundImage,
       };
     });
     same(plot.star, { shown: true, at: TRUE }, 'a star marks the true corner');
-    const [yr, yg, yb] = rgbs(plot.other.fill)[0];
-    ok(yr > 200 && yg > 170 && yb < 120 && plot.other.strength === 1
-       && plot.other.edgeWidth >= 1
-       && contrast(rgbs(plot.other.fill)[0], rgbs(plot.other.edge)[0]) >= 3,
-       'other people\'s dots are a bright yellow with a contrasting edge;'
-         + ' got ' + JSON.stringify(plot.other));
+    // Other people's dots can sit anywhere on the square, so each must
+    // stand out from whatever is behind it: its fill or its edge has
+    // 3:1 contrast (WCAG 1.4.11, for graphics) with the square, at both
+    // ends of its gradient and between them.
+    const [lo, hi] = rgbs(plot.gradient);
+    const along = (t) => lo.map((ch, k) => ch + (hi[k] - ch) * t);
+    const standout = [0, 0.25, 0.5, 0.75, 1].map((t) => +Math.max(
+      contrast(rgbs(plot.other.fill)[0], along(t)),
+      contrast(rgbs(plot.other.edge)[0], along(t))).toFixed(1));
+    ok(plot.other.strength === 1 && plot.other.edgeWidth >= 1
+       && standout.every((x) => x >= 3),
+       'other people\'s dots stand out anywhere on the square; got '
+         + JSON.stringify([plot.other, standout]));
     same(new Set(plot.fills).size, 3,
          'her dot, the others\' dots and the star are three different'
            + ' colors; got ' + JSON.stringify(plot.fills));
