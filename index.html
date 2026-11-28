@@ -212,10 +212,10 @@ footer ul{margin:6px 0 0;padding-left:1.2em}
 <div class="xax llm" aria-hidden="true"><span>0%</span><span>Chance poem A is AI-generated</span><span>100%</span></div>
 </div>
 <p class="read" id="read" aria-live="polite"><span id="ra"></span><span id="rb"></span></p>
-<!-- TODO: the name field's label (it is both the placeholder and the aria-label): "Your name". The visitor's guess is recorded, and shown to others, under whatever they type here. -->
-<div class="lockrow"><input id="name" type="text" maxlength="40" autocomplete="name" placeholder="Nomen tuum" aria-label="Nomen tuum"><button id="lock" type="button" class="llm" disabled>Lock in my guess</button><span class="llm hint" id="hint"></span></div>
-<!-- TODO: what locking in means: "Your guess is recorded under the name you type, and others who take this test can see it." -->
-<p class="llm small" id="state"><span id="consent">Coniectura tua sub nomine quod inscripseris servabitur, et ceteri qui hoc experimentum subeunt eam videre poterunt.</span> <span id="count"></span></p>
+<!-- The name field's label (it is both the placeholder and the aria-label): "Your name". The visitor's guess is recorded, and shown to others, under whatever they type here. -->
+<div class="lockrow"><input id="name" type="text" maxlength="40" autocomplete="name" placeholder="Your name" aria-label="Your name"><button id="lock" type="button" class="llm" disabled>Lock in my guess</button><span class="llm hint" id="hint"></span></div>
+<!-- What locking in means: "Your guess is recorded under the name you type, and others who take this test can see it." -->
+<p class="llm small" id="state"><span id="consent">Your guess will be quasi-public</span> <span id="count"></span></p>
 <div class="small" id="fail" hidden><p class="llm" id="why"></p><button id="gShow" type="button" class="quiet llm">Show the answer anyway</button></div>
 </section>
 <section id="reveal" hidden aria-live="polite"></section>
@@ -375,8 +375,8 @@ const named=()=>/\S/.test($("name").value);
 function gate(){
   const ok=phase==="ask"&&leaning(cur)&&named();
   $("lock").disabled=!ok;
-  // TODO: the last hint below: the dot leans on both poems but the name field is blank, so the button is still grayed: "Type your name first."
-  $("hint").textContent=phase!=="ask"?"":cur.a===50&&cur.b===50?"Move the dot first.":cur.a===50?"Poem A is still at 50%. Lean it at least a little either way.":cur.b===50?"Poem B is still at 50%. Lean it at least a little either way.":named()?"":"Nomen tuum prius inscribe.";
+  // The last hint below: the dot leans on both poems but the name field is blank, so the button is still grayed: "Type your name first."
+  $("hint").textContent=phase!=="ask"?"":cur.a===50&&cur.b===50?"Move the dot first.":cur.a===50?"Poem A is still at 50%. Lean it at least a little either way.":cur.b===50?"Poem B is still at 50%. Lean it at least a little either way.":named()?"":"Type your name first.";
 }
 function setAB(a,b){
   if(phase!=="ask")return;
@@ -468,8 +468,8 @@ function fail(err){
   console.error(err);
   if(phase!=="saving")return;
   phase="failed";
-  // TODO: the save failed: "Your guess couldn't be saved. Reload the page to try again." The parenthesis after it is the diagnostic, for whoever debugs this.
-  $("why").textContent="Coniectura tua servari non potuit. Paginam refice ut iterum coneris. ("+err.message+")";
+  // The save failed: "Your guess couldn't be saved. Reload the page to try again." The parenthesis after it is the diagnostic, for whoever debugs this.
+  $("why").textContent="Error saving your prediction. Tell dreev you saw ERROR 1820 and try reloading the page? ("+err.message+")";
   $("state").hidden=true;$("fail").hidden=false;
 }
 // One round trip to the API: resolves to the guesses it lists, or
