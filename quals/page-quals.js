@@ -2169,6 +2169,9 @@ const others = [
                           quoted: [...block.querySelectorAll('.llm')].map(hue) };
                })(),
                legend: [...document.querySelectorAll('#legend li')].map(hue),
+               // words of dreev's set inside a block an LLM wrote
+               dreev: [...document.querySelectorAll('.llm .dreev')]
+                 .map((el) => [el.textContent.slice(0, 40), hue(el)]),
                footRed: window.llmReds()[1] };
     });
     ok(after.heading !== after.red,
@@ -2188,6 +2191,9 @@ const others = [
        && after.intro.quoted.every((h) => h === after.red),
        'the introduction to the after-matter is not LLM-red, except what it'
          + ' quotes from Claude; got ' + JSON.stringify(after.intro));
+    ok(after.dreev.every(([, h]) => h !== after.red),
+       'words of dreev\'s inside a block an LLM wrote are not LLM-red; got '
+         + JSON.stringify(after.dreev));
     ok(after.legend.length === 3
        && after.legend.every((h) => h !== after.footRed && h !== after.red),
        'the legend is not LLM-red; got ' + JSON.stringify(after.legend));
