@@ -43,8 +43,8 @@ header{color:var(--deskink)}
 h1{font-weight:500;font-size:clamp(36px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
 .lede{font:17px/1.55 "Hanken Grotesk",system-ui,sans-serif;color:var(--deskink);max-width:68ch;margin:0 0 14px}
 .lede b,.note b{font-weight:700}
-.epi{margin:0;color:var(--desksoft);font-style:italic;font-size:19px;max-width:68ch}
-.epi cite{font-style:normal;font:14px/1.5 "Hanken Grotesk",system-ui,sans-serif;display:block;margin-top:2px}
+.epi{margin:0;color:var(--desksoft);font-style:italic;font-size:19px;line-height:1.3;max-width:68ch}
+.epi cite{font-style:normal;font:14px/1.5 "Hanken Grotesk",system-ui,sans-serif;display:block;margin-top:8px}
 main.band{padding-top:0}
 .llm{color:var(--llm)}
 /* (on the dark desk, LLM-red is a lighter red) */
@@ -74,10 +74,10 @@ a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-und
 .plot{position:relative}
 /* The axis labels. Each is one line: a picture at either end, the poem's name in the middle, and an arrow from the name to each picture. Poem A's lies under the square. Poem B's is the same line stood up against the square's left side, reading bottom to top, with its two pictures turned back upright. */
 .axis{display:flex;align-items:center;gap:9px;font:600 16px/1.2 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap}
-/* The stick figures: drawn in lines of their own color, the person in human-yellow and the robot in the red that reads on the desk. */
+/* The stick figures: drawn in lines of their own color, the person in human-yellow (9:1 on the desk) and the robot in the square's top-right red (#b8122a: same hue and saturation), lightened only as far as 3:1 on the desk needs. */
 .fig{display:block;width:28px;height:28px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .fig.hu{color:var(--human)}
-.fig.ai{color:var(--llmd)}
+.fig.ai{color:#e9213e}
 .arrow{flex:1;height:2px;border-radius:1px;background:currentColor;position:relative}
 .arrow::after{content:"";position:absolute;right:1px;top:50%;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)}
 .arrow.back::after{right:auto;left:1px;transform:translateY(-50%) rotate(-135deg)}
@@ -207,7 +207,7 @@ Without googling or pangramming, can you tell whether these two poems are human-
 </p>
 <p class="lede">All text outside the poems is human-generated <em>unless it’s in red</em>.</p>
 </div>
-<blockquote class="epi">“Count me out on this one. I never could write poetry.”<cite>The machine in Alan Turing’s 1950 <a href="https://doi.org/10.1093/mind/LIX.236.433">sample dialog</a> when asked for a sonnet</cite></blockquote>
+<blockquote class="epi">“Count me out on this one. I never could write poetry.”<cite>— The machine in Alan Turing’s 1950 <a href="https://doi.org/10.1093/mind/LIX.236.433">sample dialog</a> when asked for a sonnet</cite></blockquote>
 </div></header>
 
 <main class="band"><div class="wrap">
@@ -302,8 +302,8 @@ Without googling or pangramming, can you tell whether these two poems are human-
 <!-- Each sentence is its opening words (sa, sb) and then its ending (ea, eb). The sticky note is pinned between the first sentence's two parts, so it lies over both endings, whatever the font. It is for the eye: screen readers skip it and get the two sentences. -->
 <p class="read" id="read" aria-live="polite"><span class="line"><span id="sa"></span><span class="pin"><span class="postit" id="postit" aria-hidden="true">Drag the dot above to make your prediction</span></span><span id="ea"></span></span><span class="line"><span id="sb"></span><span id="eb"></span></span></p>
 <!-- The name field's label (it is both the placeholder and the aria-label): "Your name". The visitor's guess is recorded, and shown to others, under whatever they type here. -->
-<!-- The name field and Submit are a form, and the name is required (at least one character that is not a space), so that a missing name is handled the way forms handle it. See the form's listeners in the script. -->
-<form class="lockrow" id="form"><input id="snym" type="text" maxlength="40" autocomplete="name" placeholder="Your name" aria-label="Your name" required pattern=".*\S.*"><button id="lock" type="submit" disabled>Submit</button><span class="hint" id="hint"></span></form>
+<!-- The name field and Submit are a form, and the name is required (at least one character that is not a space), so that a missing name is handled the way forms handle it. See the form's listeners in the script, which also hold the one message the browser shows for a missing name. -->
+<form class="lockrow" id="form"><input id="snym" type="text" maxlength="40" autocomplete="name" placeholder="Your name or email" aria-label="Your name or email" required><button id="lock" type="submit" disabled>Submit</button><span class="hint" id="hint"></span></form>
 <!-- What locking in means: "Your guess is recorded under the name you type, and others who take this test can see it." -->
 <p class="small" id="state"><span id="consent">Your prediction will be quasi-public.</span></p>
 <div class="small" id="fail" hidden><p id="why"></p><button id="gShow" type="button" class="quiet llm">Show the answer anyway</button></div>
@@ -750,9 +750,13 @@ draw();gate();
 // The name field and Submit are a form. With a name in the field, a
 // press of Submit (or Enter in the field) submits it. Without one, the
 // browser refuses the way browsers do: it puts the cursor in the field
-// and says, in its own words, that the field is required. The page
-// adds a glow (CSS: the field is :user-invalid from then on) and one
-// shake.
+// and shows a message by it, in dreev's words. The page adds a glow
+// (CSS: the field is :user-invalid from then on) and one shake.
+// The name's one rule: at least one character that is not a space.
+// Breaking it makes the field invalid, with the message.
+const nameRule=()=>$("snym").setCustomValidity(/\S/.test($("snym").value)?"":"No anonymous guesses!");
+nameRule();
+$("snym").addEventListener("input",nameRule);
 $("form").addEventListener("submit",e=>{e.preventDefault();lockIn()});
 $("snym").addEventListener("invalid",()=>$("snym").classList.add("shake"));
 $("snym").addEventListener("animationend",()=>$("snym").classList.remove("shake"));

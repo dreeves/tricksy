@@ -566,6 +566,9 @@ const others = [
                           shaking: true, cursor: true },
          'Submit without a name: the name field glows, shakes and takes'
            + ' the cursor');
+    // (what the browser shows in its bubble by the field)
+    const says = () => page.$eval('#snym', (el) => el.validationMessage);
+    const emptySays = await says();
     const refused = await snap(page);
     same([posts(world).length, refused.reveal, refused.hint, refused.lock.disabled],
          [0, false, '', false],
@@ -589,6 +592,13 @@ const others = [
     const spaces = await field();
     same([spaces.valid, spaces.glow, posts(world).length], [false, true, 0],
          'a name of spaces is no name');
+    // ...and gets the same message as no name at all: dreev's one message,
+    // not the browser's two ("fill out this field", "match the requested
+    // format")
+    const spacesSay = await says();
+    ok(emptySays !== '' && spacesSay === emptySays,
+       'an empty name and a name of spaces get one message; got '
+         + JSON.stringify([emptySays, spacesSay]));
     await page.type('#snym', 'Trixie');
     const s4 = await snap(page);
     const named = await field();

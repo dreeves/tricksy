@@ -329,7 +329,11 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
   to each figure ([EMO]). The figures are SVG symbols (`#human`,
   `#robot`) drawn once and used on both axes, in lines of their own
   color: the person in human-yellow (9:1 on the desk), the robot in
-  `--llmd` (6.4:1). A qual checks each figure's 3:1 against the desk.
+  #e9213e, which is the square's top-right red (#b8122a) with the same
+  hue and saturation, lightened only as far as 3:1 on the desk needs
+  (3.05:1). The square's own red would be 2:1 there; dreev wanted the
+  robot to roughly match that corner. A qual checks each figure's 3:1
+  against the desk.
   Poem A's lies under the square; poem B's is the same line stood up
   against the square's left side, its pictures turned back upright.
   They are for the eye (`aria-hidden`). On a screen under 540px wide
@@ -359,17 +363,20 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
   rule. A qual tabs through the revealed page and compares.
 - Each of the table's headings carries a triangle: solid for the way
   its column is sorted now, dimmed for the way a click would sort it.
-- The name field and Submit are a form, and the name is `required`
-  (with a `pattern` asking for one character that is not a space).
+- The name field and Submit are a form, and the name is `required`.
+  Its one rule, at least one character that is not a space, lives in
+  the script (`nameRule`), which also gives the browser dreev's one
+  message for breaking it ("No anonymous guesses!") in place of the
+  browser's own two.
   Submit is live once the dot leans on both poems, name or no name:
   disabled buttons are best avoided
   ([GOV.UK Design System](https://design-system.service.gov.uk/components/button/)).
   Pressed without a name, the browser refuses the way browsers do: it
   puts the cursor in the field
   ([W3C's forms tutorial](https://www.w3.org/WAI/tutorials/forms/notifications/))
-  and says in its own words that the field is required. The page adds
-  no words: only a glow (CSS, `:user-invalid`) and one shake (none
-  under reduced motion). Enter in the field submits, as in any form.
+  and shows dreev's message by it. The page adds a glow (CSS,
+  `:user-invalid`) and one shake (none under reduced motion). Enter in
+  the field submits, as in any form.
 
 ## Failing loudly (rule 12)
 
