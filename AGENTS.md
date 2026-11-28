@@ -234,9 +234,10 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
   until it first moves (none under reduced motion).
 - After the reveal the square is a plot with three marks: the
   visitor's dot, a yellow dot for each other person, and a star at the
-  true corner, painted over everything. A legend under the square
-  shows the three marks with dreev's words. There is no arrow and no
-  boxed label.
+  true corner, painted over everything. A legend shows the three
+  marks with dreev's words: to the right of the square, halfway up it,
+  where the page is 880px wide or more, and under the square otherwise.
+  There is no arrow and no boxed label.
 - After the reveal the name field and the button stay, grayed (rule
   9), and the field shows the name on record.
 

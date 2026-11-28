@@ -23,3 +23,9 @@ For later:
   Then the guesses tab could have columns: usid (user id), poid (poem id), prai (probability it's AI), tini (timestamp of the guess)
   Is that all coherent/worthwhile/elegant? Sufficiently general?
   What if we have a whole set of poems and we want to present them in pairs? Then we might want to keep track, for each guess, of the other poem in the pair. So after the "prai" column could be "p2id" for the id of the poem poid was paired with.
+
+
+Probably done, part of last commit:
+
+* [POL] Poll for new guesses similarly to how tauction does it.
+* [COR] Could the corner labels be bigger and fainter? I have a hunch that might look good.

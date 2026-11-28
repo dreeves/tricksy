@@ -64,6 +64,9 @@ const KEY = JSON.parse(Buffer.from(lift(/const D="([^"]+)"/, 'const D="..."'),
 const SHEET = lift(/const SHEET="([\w-]+)"/, 'const SHEET="<spreadsheet id>"');
 const POLL_MS = Number(lift(/const POLL_MS=(\d+);/,
                             'const POLL_MS=<milliseconds>;'));
+// how wide the page must be for the legend to stand beside the square
+const ROOMY = Number(lift(/@media\(min-width:(\d+)px\)\{\.legend\{/,
+                          '@media(min-width:<pixels>px){.legend{...}}'));
 
 // The static files the page's <head> points at, by address
 const STATIC = Object.fromEntries([
@@ -479,17 +482,21 @@ const others = [
          'no first-person pronoun in what a stranger is shown');
     // The line under the Turing quotation links to its source, and the
     // foot of the page carries no blurb about it: nothing there is
-    // LLM-written, and nothing there is a link.
+    // LLM-written, and no link there goes where the Turing line's goes.
+    // (The foot of the page may have links of its own.)
     same(await page.evaluate(() => {
       const links = [...document.querySelectorAll('.epi cite a')];
+      const source = links.map((a) => a.href);
       return [links.length,
               links.every((a) => /^https:\/\//.test(a.href)
                                  && a.textContent.trim() !== ''),
               document.querySelectorAll('footer .llm').length,
-              document.querySelectorAll('footer a').length];
+              [...document.querySelectorAll('footer a')]
+                .filter((a) => source.includes(a.href)).length];
     }), [1, true, 0, 0],
          'the Turing line has one link, to an https address, and the foot'
-           + ' of the page has no LLM-written line and no link');
+           + ' of the page has no LLM-written line and no second link to'
+           + ' that address');
     // ...then the stranger reloads.
     // Expectata: the same dvid.
     await page.reload({ waitUntil: 'load' });
@@ -1303,6 +1310,27 @@ const others = [
     same([plot.legend.shown, plot.legend.lines.map((l) => l.mark)],
          [true, plot.fills],
          'the legend shows the three marks, in the square\'s own colors');
+    // The legend stands to the right of the square, alongside it, where
+    // the page is wide enough for that, and under the square and poem
+    // A's axis where it is not. Either way all of it is on the screen.
+    const legendSits = () => page.evaluate(() => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const [pad, legend, xax] = [r('#pad'), r('#legend'), r('.xax')];
+      return { beside: legend.left >= pad.right && legend.top >= pad.top
+                       && legend.bottom <= pad.bottom,
+               under: legend.top >= xax.bottom && legend.left >= pad.left - 1,
+               onScreen: legend.left >= 0
+                 && legend.right <= document.documentElement.clientWidth };
+    });
+    same(await legendSits(), { beside: true, under: false, onScreen: true },
+         'on a wide screen the legend stands to the right of the square');
+    await page.setViewport({ width: ROOMY, height: DESKTOP.height });
+    same(await legendSits(), { beside: true, under: false, onScreen: true },
+         'at ' + ROOMY + 'px wide there is just room for it beside the square');
+    await page.setViewport({ width: ROOMY - 1, height: DESKTOP.height });
+    same(await legendSits(), { beside: false, under: true, onScreen: true },
+         'a pixel narrower, it goes under the square');
+    await page.setViewport(DESKTOP);
     ok(plot.legend.lines.every((l) => l.text !== '' && l.ink !== plot.red)
        && new Set(plot.legend.lines.map((l) => l.text)).size === 3,
        'each line of the legend has words of its own, not LLM-red; got '
@@ -2207,6 +2235,11 @@ const others = [
     ok(kept.names.every(([l, r]) => l >= kept.box[0] - 1 && r <= kept.box[1]),
        'the names stay in view when the table is scrolled sideways; got '
          + JSON.stringify(kept));
+    same(await page.evaluate(() => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return [r('#legend').top >= r('.xax').bottom,
+              r('#legend').left >= 0 && r('#legend').right <= window.innerWidth];
+    }), [true, true], 'on a phone the legend is under the square, on the screen');
     await page.screenshot({ path: path.join(SHOTS, 'phone-revealed.png') });
     closeOut(world, 'a phone');
     await page.close();
