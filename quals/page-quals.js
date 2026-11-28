@@ -293,9 +293,11 @@ const snap = (page) => page.evaluate(() => {
     otherDots: $('others').children.length,
     scores: [...document.querySelectorAll('#tally tbody tr')]
       .map((tr) => Number(tr.cells[tr.cells.length - 1].textContent)),
-    // the reveal's first number is this visitor's accuracy
-    myScore: $('score')
-      ? Number((text($('score')).match(/-?\d+/) || [])[0]) : null,
+    // this visitor's accuracy points: the last cell of her own row
+    myScore: (() => {
+      const own = document.querySelector('#tally tbody tr[aria-current="true"]');
+      return own ? Number(own.cells[own.cells.length - 1].textContent) : null;
+    })(),
     // the row under the table's body: the average guess
     foot: [...document.querySelectorAll('#tally tfoot tr')]
       .map((tr) => [...tr.cells].map((td) => td.textContent)),
@@ -1140,7 +1142,7 @@ const others = [
     same(s.scores, ranked(all).map(accuracy),
          'each row ends with that guess\'s accuracy points');
     same(s.myScore, accuracy({ apai: 72, bpai: 38 }),
-         'the reveal states hers');
+         'her own row gives her score');
     // [TAB] The guesses sit in a table of six columns: a name, then for
     // each poem the verdict (AI or human) and the certainty, then the
     // accuracy points. It opens sorted on the last column, most first.
@@ -1159,7 +1161,8 @@ const others = [
          s.lines.flatMap(reads).map((c) => c.toLowerCase()),
          'her row says what the two sentences under the square say');
     // A poem's two cells are tinted by which way that guess leaned: red
-    // toward AI, green toward human. The name and the accuracy are not
+    // toward AI, emoji-yellow toward human ([YEL]). The name and the
+    // accuracy are not
     // tinted. Text on a tint stays legible (4.5:1) and is not LLM-red,
     // being people's guesses in dreev's words. [YOU] Her own row, and
     // only hers, is highlighted: marked as current for screen readers
@@ -1169,9 +1172,18 @@ const others = [
          'her row alone is marked as her own');
     same(s.table[s.names.indexOf('Trixie')][0], 'Trixie',
          'her name stands alone in its cell, with nothing appended');
+    // (a color's tone, by its hue: red around 0 degrees, yellow around
+    // 50, green around 120)
     const tone = (css) => {
       const [r, g, b] = rgbs(css)[0];
-      return r > g && r > b ? 'red' : g > r && g > b ? 'green' : 'neither';
+      const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)];
+      if (hi - lo < 12) return 'gray';
+      const hue = (hi === r ? 60 * ((g - b) / (hi - lo))
+        : hi === g ? 60 * ((b - r) / (hi - lo) + 2)
+          : 60 * ((r - g) / (hi - lo) + 4) + 360) % 360;
+      const deg = (hue + 360) % 360;
+      return deg < 20 || deg >= 330 ? 'red' : deg >= 35 && deg < 70 ? 'yellow'
+        : deg >= 80 && deg < 170 ? 'green' : 'other: ' + Math.round(deg);
     };
     for (const scheme of ['dark', 'light']) {
       await page.emulateMediaFeatures(
@@ -1180,7 +1192,7 @@ const others = [
         const css = (el) => getComputedStyle(el);
         const trs = [...document.querySelectorAll('#tally tbody tr')];
         return {
-          red: css(document.getElementById('how')).color,
+          red: window.llmReds()[0],
           rows: trs.map((tr) => [...tr.cells].map((td) =>
             ({ bg: css(td).backgroundColor, ink: css(td).color,
                weight: Number(css(td).fontWeight) }))),
@@ -1195,8 +1207,8 @@ const others = [
         const c = paint.rows[i];
         same([c[1].bg === c[2].bg, c[3].bg === c[4].bg,
               tone(c[1].bg), tone(c[3].bg)],
-             [true, true, g.apai > 50 ? 'red' : 'green',
-              g.bpai > 50 ? 'red' : 'green'],
+             [true, true, g.apai > 50 ? 'red' : 'yellow',
+              g.bpai > 50 ? 'red' : 'yellow'],
              scheme + ': ' + g.snym + '\'s cells are tinted by the way each'
                + ' guess leaned; got ' + JSON.stringify(c));
         ok(!tints.has(c[0].bg) && !tints.has(c[5].bg),
@@ -1248,12 +1260,8 @@ const others = [
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         if (n.textContent.includes('%')) pctHues.push(hue(n.parentElement));
       }
-      return { pctHues, red: hue(document.getElementById('how')),
-               reveal: document.getElementById('score').textContent };
+      return { pctHues, red: window.llmReds()[0] };
     });
-    ok(said.reveal.toLowerCase().includes(s.heads[5][0].trim().toLowerCase()),
-       'the last column is headed by a word the reveal uses for the score;'
-         + ' got ' + JSON.stringify([s.heads[5][0], said.reveal]));
     // [AVG] Under the rows, set apart from them, the average guess,
     // scored like any guess. Here poem A averages 53% and poem B
     // exactly 50%: on the fence, so its verdict cell is empty and its
@@ -1317,7 +1325,7 @@ const others = [
                     ({ text: li.textContent.trim(),
                        mark: li.firstElementChild ? mark(li.firstElementChild) : null,
                        ink: css(li).color })) },
-        red: css($('how')).color,
+        red: window.llmReds()[0],
       };
     });
     same(plot.star, { shown: true, at: TRUE }, 'a star marks the true corner');
@@ -1604,8 +1612,7 @@ const others = [
     same(t.rec, REC.none, 'the guess was not recorded');
     same(await page.evaluate(() => {
       const notice = document.querySelector('#tally > p');
-      return [getComputedStyle(notice).color
-                === getComputedStyle(document.getElementById('how')).color,
+      return [getComputedStyle(notice).color === window.llmReds()[0],
               notice.querySelectorAll('.llm').length];
     }), [false, 0], 'the notice above the table is not LLM-red');
     ok(t.summary !== null && t.summary !== '' && t.names.length === 0,
@@ -1919,7 +1926,7 @@ const others = [
          [['exactly right', 1000], ['a stranger', 360], ['a hair right', 40],
           ['a hair wrong', -40], ['exactly wrong', -3000]],
          'scores run from 1000 for exactly right, through 0, to -3000');
-    same(s.myScore, 360, 'the reveal states the stranger\'s score');
+    same(s.myScore, 360, 'the stranger\'s own row gives the stranger\'s score');
     // ...and the average row gives the average guess and its score.
     const five = [50, 1, -1, -50, 10].map(lean);
     const mean = (f) => Math.round(five.reduce((t, g) => t + g[f], 0) / 5);
@@ -2135,18 +2142,21 @@ const others = [
     ok(c.diag !== null && c.diag.hue === c.red && /404/.test(c.diag.text),
        'the diagnostic inside the failure sentence is LLM-red; got '
          + JSON.stringify(c.diag));
-    // ...and after the reveal: the sentence giving the accuracy score
-    // and the footer's device-wiping control are dreev's words too.
+    // ...and after the reveal: the heading, the notes under the table
+    // (all but the words of Claude's they quote) and the footer's
+    // device-wiping control are dreev's words too.
     await page.click('#gShow');
     await until(page, (z) => z.reveal, 'the offer reveals');
     const after = await page.evaluate(() => {
       const hue = (el) => getComputedStyle(el).color;
-      const score = document.getElementById('score');
-      const plain = [...score.childNodes]
-        .filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
-      return { red: hue(document.getElementById('how')),
-               score: hue(score), scoreSays: plain.map((n) => n.textContent),
-               lean: hue(score.querySelector('.llm')),
+      const how = document.getElementById('how');
+      return { red: window.llmReds()[0],
+               heading: hue(document.querySelector('#reveal .verdict')),
+               // the notes' own words (text not inside a quotation of
+               // Claude's), and the quotations
+               notes: [...new Set([...how.querySelectorAll('p, b, i, a')]
+                 .filter((el) => !el.closest('.llm')).map(hue))],
+               quoted: [...how.querySelectorAll('.llm')].map(hue),
                wipe: hue(document.getElementById('anew')),
                rec: [document.getElementById('rec').textContent,
                      hue(document.getElementById('rec'))],
@@ -2161,11 +2171,12 @@ const others = [
                legend: [...document.querySelectorAll('#legend li')].map(hue),
                footRed: window.llmReds()[1] };
     });
-    ok(after.score !== after.red && after.scoreSays.length === 1
-       && /-?\d+/.test(after.scoreSays[0]),
-       'the sentence giving the score is not LLM-red; got '
-         + JSON.stringify(after));
-    same(after.lean, after.red, 'the sentence about leaning is LLM-red');
+    ok(after.heading !== after.red,
+       'the reveal\'s heading is not LLM-red; got ' + after.heading);
+    ok(after.notes.length > 0 && after.notes.every((h) => h !== after.red)
+       && after.quoted.length > 0 && after.quoted.every((h) => h === after.red),
+       'the notes under the table are not LLM-red, except the words of'
+         + ' Claude\'s they quote; got ' + JSON.stringify([after.notes, after.quoted]));
     ok(after.wipe !== after.footRed,
        'the device-wiping control is not LLM-red; got ' + after.wipe);
     ok(after.rec[0] === REC.none && after.rec[1] !== after.red,

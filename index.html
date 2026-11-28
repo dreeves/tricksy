@@ -28,7 +28,7 @@
    COLOUR slate desk ground, white paper, black ink, one Bohemian red for the seal and the chosen button
    TYPE EB Garamond for poems and titles + Hanken Grotesk for controls and notes
    LAYOUT laptop: title and question on the desk, the spread across the width, the odds square under it; phone: title, page A, page B, square */
-:root{color-scheme:light dark;--desk:light-dark(#2a2f35,#111316);--paper:light-dark(#ffffff,#1c1f23);--ink:light-dark(#151515,#e9e7e2);--soft:light-dark(#5e646b,#a2a7ad);--deskink:#eef0f2;--desksoft:#b9bfc6;--rule:light-dark(#d9d9d6,#33383e);--red:light-dark(#b8122a,#e2475b);--llm:light-dark(#b8122a,#ff6b7d);--llmd:#ff8f99;--maybe:light-dark(#5a3fa6,#b9a7f5);--ai:light-dark(#f1d0d4,#5c343c);--hu:light-dark(#d1ead9,#2b493c);--other:#ffd60a;--star:#3aa0ff;--mark:#1c1a12;--alert:#ff7a85}
+:root{color-scheme:light dark;--desk:light-dark(#2a2f35,#111316);--paper:light-dark(#ffffff,#1c1f23);--ink:light-dark(#151515,#e9e7e2);--soft:light-dark(#5e646b,#a2a7ad);--deskink:#eef0f2;--desksoft:#b9bfc6;--rule:light-dark(#d9d9d6,#33383e);--red:light-dark(#b8122a,#e2475b);--llm:light-dark(#b8122a,#ff6b7d);--llmd:#ff8f99;--maybe:light-dark(#5a3fa6,#b9a7f5);--ai:light-dark(#f1d0d4,#5c343c);--hu:light-dark(#ffe58f,#5c4a14);--other:#ffd60a;--star:#3aa0ff;--mark:#1c1a12;--alert:#ff7a85}
 *{box-sizing:border-box;min-width:0}
 /* (hidden means hidden, whatever display a class gives) */
 [hidden]{display:none!important}
@@ -141,7 +141,7 @@ button.quiet{min-height:40px;padding:0 14px;font-size:15px}
 #tally{margin:0 0 14px;max-width:none}
 #tally p{margin:0 0 4px;max-width:72ch}
 #how{border-top:1px solid var(--rule);padding-top:14px}
-/* The table of guesses. A poem's two cells are tinted by the way that guess leaned: toward AI (the red the square shades to) or toward human (green). On a narrow screen the table scrolls sideways inside its own box, which is a little bigger than it looks so that a heading's focus ring is not cut off. */
+/* The table of guesses. A poem's two cells are tinted by the way that guess leaned: toward AI (the red the square shades to) or toward human (emoji-yellow). On a narrow screen the table scrolls sideways inside its own box, which is a little bigger than it looks so that a heading's focus ring is not cut off. */
 #tally .scroll{overflow-x:auto;margin:4px -6px 0;padding:6px}
 #tally table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 #tally th,#tally td{border-bottom:1px solid var(--rule);text-align:center}
@@ -433,7 +433,7 @@ After that is an elaborate case file on all the allusions (and then some?) in Ba
 const crash=why=>{document.getElementById("crashwhy").textContent=String(why);document.getElementById("crash").hidden=false};
 addEventListener("error",e=>crash(e.error||e.message));
 addEventListener("unhandledrejection",e=>crash(e.reason));
-const D="eyJhaSI6ICJCIiwgImFpV2hvIjogIkNsYXVkZSwgTm92ZW1iZXIgMjAyNiIsICJodVdobyI6ICJUcnVtYnVsbCBTdGlja25leSwgMTkwMiIsICJub3RlcyI6ICI8cD48Yj5Qb2VtIEE8L2I+IGlzIOKAnE1uZW1vc3luZeKAnSBieSA8YSBocmVmPVwiaHR0cHM6Ly9lbi53aWtpcGVkaWEub3JnL3dpa2kvVHJ1bWJ1bGxfU3RpY2tuZXlcIj5UcnVtYnVsbCBTdGlja25leTwvYT4gKDE4NzTigJMxOTA0KSwgZmlyc3QgcHVibGlzaGVkIGluIDxpPkRyYW1hdGljIFZlcnNlczwvaT4gKDE5MDIpLiBUZXh0IGZyb20gPGEgaHJlZj1cImh0dHBzOi8vcnBvLmxpYnJhcnkudXRvcm9udG8uY2EvcG9lbXMvbW5lbW9zeW5lXCI+UmVwcmVzZW50YXRpdmUgUG9ldHJ5IE9ubGluZTwvYT4uPC9wPjxwPjxiPlBvZW0gQjwvYj4gaXMgYnkgQ2xhdWRlLCBOb3ZlbWJlciAyMDI2LjwvcD48cD48Yj5DbGF1ZGU6PC9iPiBIb3cgaXQgd2FzIHNldCB1cC4gQ2xhdWRlIGNob3NlIFN0aWNrbmV54oCZcyBwb2VtIGJlY2F1c2UgaXQgaXMgaW4gdGhlIHB1YmxpYyBkb21haW4sIGxpdHRsZSBrbm93biwgdmVyeSBnb29kLCBhbmQgb24gdGhlIHN1YmplY3QuIFRoZW4gdGhyZWUgZnJlc2ggaW5zdGFuY2VzIG9mIENsYXVkZSwgZ2l2ZW4gb25seSB0aGUgYnJpZWYgYW5kIG5ldmVyIHNob3duIFN0aWNrbmV54oCZcyBwb2VtLCBlYWNoIHdyb3RlIG9uZS4gQSBmb3VydGgsIGFsc28ga2VwdCBmcm9tIFN0aWNrbmV54oCZcyBwb2VtLCBwaWNrZWQgQiBvbiBjcmFmdCwgd2l0aCBubyBlZGl0cy4gVHdvIG9mIHRoZSB0aHJlZSB3cml0ZXJzLCB3b3JraW5nIHNlcGFyYXRlbHksIGhpdCBvbiB0aGUgc2FtZSBwcmVtaXNlIChhIHNjaG9vbHRlYWNoZXIgc2F5aW5nIHRoZSBjb3VudHJ5IGlzIHNoYXBlZCBsaWtlIGFuIGFuaW1hbCk7IHRoZSB0aGlyZCB3cm90ZSBhYm91dCBhIGJvcmRlciB3aGVyZSB0cmFpbnMgY2hhbmdlZCB0aGVpciB3aGVlbHMuIFRoZSBicmllZjog4oCcYSBjb3VudHJ5IHRoYXQgbm93IGV4aXN0cyBvbmx5IGluIHRoZSBzcGVha2Vy4oCZcyBtZW1vcnk7IDIwIHRvIDI4IGxpbmVzOyByaHltZWQgYW5kIG1ldGVyZWQsIGV2ZXJ5IGxpbmUgc2Nhbm5pbmc7IGRpY3Rpb24gcGxhdXNpYmxlIGZvciBhbnkgdGltZSBmcm9tIDE5MDAgdG8gdG9kYXksIHdpdGggbm8gcHJvcGVyIG5hbWVzIG9mIHJlYWwgcGxhY2VzIG9yIHBlb3BsZTsgY29uY3JldGUgaW1hZ2VzIGFuZCBuYXR1cmFsIHdvcmQgb3JkZXI7IG5vbmUgb2YgdGhlIHN0b2NrIG1vdmVzIG9mIEFJIG9yIGdyZWV0aW5nLWNhcmQgdmVyc2XigJ08L3A+In0=";
+const D="eyJhaSI6ICJCIiwgImFpV2hvIjogIkNsYXVkZSwgTm92ZW1iZXIgMjAyNiIsICJodVdobyI6ICJUcnVtYnVsbCBTdGlja25leSwgMTkwMiIsICJub3RlcyI6ICI8cD48Yj5Qb2VtIEE8L2I+IGlzICc8YSBocmVmPVwiaHR0cHM6Ly9ycG8ubGlicmFyeS51dG9yb250by5jYS9jb250ZW50L21uZW1vc3luZVwiPk1uZW1vc3luZTwvYT4nIGJ5IDxhIGhyZWY9XCJodHRwczovL2VuLndpa2lwZWRpYS5vcmcvd2lraS9UcnVtYnVsbF9TdGlja25leVwiPlRydW1idWxsIFN0aWNrbmV5PC9hPiAoMTg3NC0xOTA0KS48L3A+PHA+PGI+UG9lbSBCPC9iPiBpcyBieSBDbGF1ZGUgT3B1cyA1LjUsIE5vdmVtYmVyIDIwMjYuPC9wPjxwPkNsYXVkZSBleHBsYWlucyB0aGF0IGl0IGNob3NlIHRoZSBTdGlja25leSBwb2VtIGJlY2F1c2UgaXQncyBpbiB0aGUgcHVibGljIGRvbWFpbiwgY29uc2lkZXJlZCBleHRyZW1lbHkgaGlnaCBxdWFsaXR5IChieSB0aGUgbGlrZXMgb2YgSGFyb2xkIEJsb29tIGFwcGFyZW50bHkpLCBidXQgaXMgbGl0dGxlIGtub3duLiBDbGF1ZGUgZ29lcyBvbjogXCI8c3BhbiBjbGFzcz1cImxsbVwiPlRoZW4gdGhyZWUgZnJlc2ggaW5zdGFuY2VzIG9mIENsYXVkZSwgZ2l2ZW4gb25seSB0aGUgYnJpZWYgYW5kIG5ldmVyIHNob3duIFN0aWNrbmV54oCZcyBwb2VtLCBlYWNoIHdyb3RlIG9uZS4gQSBmb3VydGgsIGFsc28ga2VwdCBmcm9tIFN0aWNrbmV54oCZcyBwb2VtLCBwaWNrZWQgQiBvbiBjcmFmdCwgd2l0aCBubyBlZGl0cy4gVHdvIG9mIHRoZSB0aHJlZSB3cml0ZXJzLCB3b3JraW5nIHNlcGFyYXRlbHksIGhpdCBvbiB0aGUgc2FtZSBwcmVtaXNlIChhIHNjaG9vbHRlYWNoZXIgc2F5aW5nIHRoZSBjb3VudHJ5IGlzIHNoYXBlZCBsaWtlIGFuIGFuaW1hbCk7IHRoZSB0aGlyZCB3cm90ZSBhYm91dCBhIGJvcmRlciB3aGVyZSB0cmFpbnMgY2hhbmdlZCB0aGVpciB3aGVlbHMuIFRoZSBicmllZjog4oCYYSBjb3VudHJ5IHRoYXQgbm93IGV4aXN0cyBvbmx5IGluIHRoZSBzcGVha2Vy4oCZcyBtZW1vcnk7IDIwIHRvIDI4IGxpbmVzOyByaHltZWQgYW5kIG1ldGVyZWQsIGV2ZXJ5IGxpbmUgc2Nhbm5pbmc7IGRpY3Rpb24gcGxhdXNpYmxlIGZvciBhbnkgdGltZSBmcm9tIDE5MDAgdG8gdG9kYXksIHdpdGggbm8gcHJvcGVyIG5hbWVzIG9mIHJlYWwgcGxhY2VzIG9yIHBlb3BsZTsgY29uY3JldGUgaW1hZ2VzIGFuZCBuYXR1cmFsIHdvcmQgb3JkZXI7IG5vbmUgb2YgdGhlIHN0b2NrIG1vdmVzIG9mIEFJIG9yIGdyZWV0aW5nLWNhcmQgdmVyc2XigJk8L3NwYW4+XCI8L3A+In0=";
 // The Apps Script web app in front of the Google Sheet of guesses
 // (apps-script/Code.gs). GET lists every guess; POST records one and
 // replies with the list.
@@ -474,8 +474,8 @@ const truth=()=>{const ai=key().ai;return{apai:ai==="A"?100:0,bpai:ai==="B"?100:
 const accuracy=g=>{const t=truth();return Math.round(1000-((g.apai-t.apai)**2+(g.bpai-t.bpai)**2)/5)};
 const REC={
   recorded:"",  // a guess recorded just now gets no line of its own
-  // Shown at the reveal to someone who already made a prediction on an earlier visit. Says so, and that the earlier prediction is the one on record.
-  earlier:"Apparently you've already logged your prediction. The earlier one is shown below.",
+  // a guess from an earlier visit gets no line either: "it's clear from the fact that you can't use the slider" (dreev)
+  earlier:"",
   // Shown at the reveal when the prediction could not be recorded.
   none:"Error! Failed to record your prediction. Tell dreev you saw ERROR 0149."
 };
@@ -575,7 +575,6 @@ pad.addEventListener("keydown",e=>{
   else return;
   e.preventDefault();setAB(a,b);
 });
-function right(g,f){const t=truth()[f];return t?g[f]>50:g[f]<50}
 function reveal(g,status){
   assert(phase!=="done","the answer is being revealed a second time");
   phase="done";dragging=false;
@@ -595,13 +594,8 @@ function reveal(g,status){
   place($("star"),t.apai,t.bpai);$("star").hidden=false;$("legend").hidden=false;
   $("state").hidden=true;$("fail").hidden=true;
   const r=$("reveal");
-  r.innerHTML='<p class="verdict llm"></p><p class="note" id="rec"></p><p class="note" id="score"></p><div id="tally" class="note"><p></p><div class="scroll" aria-live="off"><table><thead><tr></tr></thead><tbody></tbody><tfoot></tfoot></table></div></div><div class="note llm" id="how">'+k.notes+'</div>';
-  r.querySelector(".verdict").textContent="Poem "+ai+" is by Claude. Poem "+hu+" is by a human.";
+  r.innerHTML='<p class="verdict">Results</p><p class="note" id="rec"></p><div id="tally" class="note"><p></p><div class="scroll" aria-live="off"><table><thead><tr></tr></thead><tbody></tbody><tfoot></tfoot></table></div></div><div class="note" id="how">'+k.notes+'</div>';
   $("rec").textContent=REC[status];
-  const rA=right(g,"apai"),rB=right(g,"bpai");
-  // "higher is better: 100 is perfect, and 50% for both poems would score 0".
-  // (the sentence about leaning is an LLM's; the one giving the score is dreev's)
-  $("score").replaceChildren(red(rA&&rB?"You leaned the right way on both poems.":rA?"You leaned the right way on poem A but not poem B.":rB?"You leaned the right way on poem B but not poem A.":"You leaned the wrong way on both poems.")," Your accuracy score is "+accuracy(g)+".");
   // The table's headings. Each is a button: a click sorts by its
   // column, ascending, and a second click reverses that.
   r.querySelector("thead tr").append(...COLS.map((c,i)=>{

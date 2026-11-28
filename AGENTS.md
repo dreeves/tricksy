@@ -222,8 +222,10 @@ it is red. Red is the `llm` class. Copy dreev supplies verbatim is
 human-written and gets no `llm` class. Where one element shows text of
 both kinds, `red()` or an `llm` span wraps only the LLM-written part:
 the diagnostic inside the save-error sentence, the diagnostic after
-the uncaught-error line, and the words of Claude's that dreev's
-introduction to the after-matter quotes. The sentences under the square, the
+the uncaught-error line, and the words of Claude's quoted in two
+places that are otherwise dreev's: the introduction to the after-matter,
+and the notes under the table ("Claude goes on: ..."). Inside those
+quotations, Claude's own double quotes became single ones, to nest. The sentences under the square, the
 hints by the button, the status lines at the reveal, the legend, and
 the table's headings and cells are dreev's words. The colors qual in
 [quals/page-quals.js](quals/page-quals.js) says which strings are
@@ -279,7 +281,7 @@ wrong earns -3000. It is ten times the README's S=100(1-4B), out of
   fits in a quadrant and faint as a watermark ([COR], which dreev then
   asked to be pushed further). dreev set the mixed corners on two lines
   each ("Poem B is AI" / "A is human", "Poem A is AI" / "B is human")
-  so that they could be bigger. They are sized with the square, in
+  so that they could be bigger, and later "Both" / "human" too. They are sized with the square, in
   `cqw` (hundredths of its width), so they fit at every size of it: the
   widest line, "Poem A is AI", is 5.6 times as wide as its font size,
   and a quadrant leaves it 44.6cqw. A qual checks the fit on desktop and
@@ -350,7 +352,9 @@ as in tauction.
 - `COLS` in index.html holds the columns: Name, then for each poem the
   verdict ("AI" or "Human") and the certainty, then Accuracy Score. A
   poem's two cells are tinted by the way that guess leaned: `--ai`
-  (red) or `--hu` (green), or not at all on the fence.
+  (red) or `--hu` (emoji-yellow, [YEL]), or not at all on the fence.
+  The table is the only place the visitor's score appears: their row is
+  the highlighted one ([HUM] dropped the sentences stating it).
 - Each heading is a button. A click sorts by its column, ascending,
   and a second click reverses that. Ties keep their order of arrival.
   The table opens on the score, most points first. The sort lives in
