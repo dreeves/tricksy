@@ -52,7 +52,7 @@ artifact "A Tricksy Turing Test", whose data store this replaces.
 
 - Sheet: <https://docs.google.com/spreadsheets/d/12iPdJs573dy6AQeXmAu6_Csf5HJaGRF1u5KQNUqbduw>,
   owned by dreeves@gmail.com. Tab `guesses`,
-  columns `dvid, snym, apai, bpai, tini`
+  columns `dvid, snym, apai, bpai, tini, dvtz`
   (defined atop Code.gs). The page's polling works only while the
   Sheet is shared as "Anyone with the link: Viewer" (see Polling), as
   it has been since 2026-11-28.
@@ -285,9 +285,9 @@ commit.
   visitor's system prefers dark.
 - Human is emoji-yellow and AI is red, everywhere: the square shades
   from `--human` (#ffcc4d, both human) to `--llm` (red, both AI); the
-  stick figures are yellow and red; the table's cells are tinted
-  `--hu` (pale yellow) and `--ai` (pale pink). The favicon's square
-  shades the same way.
+  stick figures are yellow and red; the table's cells, and each poem's
+  two headings, are tinted `--hu` (pale yellow) and `--ai` (pale
+  pink). The favicon's square shades the same way.
 - For red-green colorblind readers the square still runs from light to
   dark (about 4:1 to 6:1 end to end), but the table's two tints differ
   for them mostly as yellow against gray, with almost no difference in
@@ -298,8 +298,9 @@ commit.
 People are shown accuracy points (`accuracy` in the code): 1000 minus
 a fifth of the two squared errors, each in whole percent, rounded.
 Exactly right earns 1000, 50% on both poems would earn 0, and exactly
-wrong earns -3000. It is ten times the README's S=100(1-4B), out of
-1000 so that nobody takes it for a percentage.
+wrong earns -3000. It is the README's 1000(1-4B), B being the Brier
+score: out of 1000, not 100, so that nobody takes it for a
+percentage.
 
 ## The square
 
@@ -407,6 +408,22 @@ as in tauction.
   (red) or `--hu` (emoji-yellow, [YEL]), or not at all on the fence.
   The table is the only place the visitor's score appears: their row is
   the highlighted one ([HUM] dropped the sentences stating it).
+- A heading is tinted as reality's cell in its column would be
+  (`c.tint(t)`, t being `truth()`): with the answer as it stands, poem
+  A's two headings yellow and poem B's two red, as dreev asked
+  (2026-11-28), and Name and Accuracy Score untinted. So a cell that
+  matches its heading is a guess that leaned the right way. The tints
+  follow `KEY`: if the answer changed, they would too.
+- The Name column shows a name only up to and including its first
+  "@" (`atcut`; dreev, 2026-11-28: "so we don't show full email
+  addresses"): "dan@example.com" shows as "dan@", and a handle such as
+  "@dan" as "@". A sort by name goes by the names as shown, so two
+  "dan@" tie, and their order gives nothing away about what was cut.
+  Only the table cuts. The sheet, the API's replies and the visitor's
+  own grayed name field keep the whole name, so a whole address is
+  still there for anyone who looks: the API's GET lists every guess,
+  and the Sheet is readable by anyone holding its id, which the page
+  carries (see Polling; still so on 2026-11-28).
 - Each heading is a button. A click sorts by its column, ascending,
   and a second click reverses that. Ties keep their order of arrival.
   The table opens on the score, most points first. The sort lives in

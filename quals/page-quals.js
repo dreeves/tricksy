@@ -1950,6 +1950,116 @@ const others = [
   }
 
   {
+    // Replicata: earlier guessers gave email addresses, or names with
+    //   an "@" in them: laurie@secret1.example,
+    //   Gabe <gabe@secret2.example>, @secret3 (a handle),
+    //   a@secret4@secret5, and then two with the same part before the
+    //   "@", b@secret7.example and b@secret6.example, in that order. A
+    //   stranger guesses as trixie@secret8.example, reads the table,
+    //   and sorts it by name, one way and then the other.
+    // Expectata: the table shows nothing after a name's first "@"
+    //   (dreev, 2026-11-28: "in the results table, don't show anything
+    //   after the "@" (so we don't show full email addresses)"):
+    //   laurie@, Gabe <gabe@, @, a@, b@, b@, trixie@. Nothing after an
+    //   "@" is anywhere in the page's markup. The sheet still holds
+    //   every name as typed. A sort by name goes by the names as the
+    //   table shows them: the two b@ are a tie, so they keep their
+    //   order of arrival either way.
+    const world = makeWorld();
+    const typed = ['laurie@secret1.example', 'Gabe <gabe@secret2.example>',
+                   '@secret3', 'a@secret4@secret5', 'b@secret7.example',
+                   'b@secret6.example'];
+    const leans = [[10, 90], [90, 10], [40, 60], [30, 70], [20, 80], [15, 85]];
+    seed(world, typed.map((snym, i) => ({ dvid: uuid(i + 1), snym,
+                                          apai: leans[i][0], bpai: leans[i][1] })));
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'trixie@secret8.example');
+    await lockIn(page);
+    const s = await until(page, (z) => z.reveal, 'the save reveals');
+    // (a name as the table should show it: up to and including its
+    // first "@", or the whole name if it has none)
+    const cut = (snym) => (snym.includes('@')
+      ? snym.slice(0, snym.indexOf('@') + 1) : snym);
+    const all = typed.map((snym, i) => ({ snym, apai: leans[i][0],
+                                          bpai: leans[i][1] }))
+      .concat([{ snym: 'trixie@secret8.example', apai: 72, bpai: 38 }]);
+    same(s.names, ranked(all).map((g) => cut(g.snym)),
+         'the table shows each name up to its first "@" and nothing after');
+    same(await page.evaluate(() =>
+      document.documentElement.outerHTML.includes('secret')), false,
+         'nothing after an "@" is anywhere in the page\'s markup');
+    same(sheetRows(world).map((r) => r[1]), all.map((g) => g.snym),
+         'the sheet holds every name as typed');
+    await still(page);
+    const key = (g) => cut(g.snym).toLowerCase();
+    for (const [way, dir] of [['ascending', 1], ['descending', -1]]) {
+      await page.click('#tally thead th:nth-child(1) button');
+      const z = await snap(page);
+      same(z.names.map((n, i) => [n, z.scores[i]]),
+           all.slice().sort((p, q) => dir * ((key(p) > key(q)) - (key(p) < key(q))))
+             .map((g) => [cut(g.snym), accuracy(g)]),
+           'a sort by name, ' + way + ', goes by the names as the table'
+             + ' shows them, ties in order of arrival');
+    }
+    closeOut(world, 'names with an "@"');
+    await page.close();
+  }
+
+  {
+    // Replicata: three people have guessed, leaning both ways on both
+    //   poems. A stranger guesses and reads the table's headings.
+    // Expectata: each poem's two headings, over its verdicts and its
+    //   certainties, are tinted the way reality leans on that poem, in
+    //   the tints of the cells under them, so that a cell matching its
+    //   heading is a guess that leaned the right way (dreev,
+    //   2026-11-28: "color-code the "Poem A" and "Certainty A" column
+    //   headers yellow and "Poem B" and "Certainty B" red", which is
+    //   how reality leans with the answer as it stands, poem A human
+    //   and poem B AI). The name's and the score's headings are not
+    //   tinted. A tinted heading is legible on its tint (4.5:1).
+    const world = makeWorld();
+    seed(world, others);
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await lockIn(page);
+    await until(page, (z) => z.reveal, 'the save reveals');
+    const h = await page.evaluate(() => {
+      const css = (el) => getComputedStyle(el);
+      return {
+        heads: [...document.querySelectorAll('#tally thead th')].map((th) =>
+          ({ bg: css(th).backgroundColor,
+             ink: css(th.querySelector('button')).color })),
+        rows: [...document.querySelectorAll('#tally tbody tr')].map((tr) =>
+          [...tr.cells].map((td) => css(td).backgroundColor)),
+      };
+    });
+    const all = others.concat([{ snym: 'Trixie', apai: 72, bpai: 38 }]);
+    // (the tint of a cell, in column col, of a guess that leaned on the
+    // poem the way reality does)
+    const right = (col, f, truth) => {
+      const i = ranked(all).findIndex((g) => (g[f] > 50) === (truth > 50));
+      ok(i !== -1, 'someone leaned the right way on ' + f);
+      return h.rows[i][col];
+    };
+    const want = [right(1, 'apai', TRUE[0]), right(3, 'bpai', TRUE[1])];
+    same(h.heads.slice(1, 5).map((x) => x.bg), [want[0], want[0], want[1], want[1]],
+         'each poem\'s two headings take the tint of a right-way guess\'s'
+           + ' cells; got ' + JSON.stringify(h.heads));
+    const tints = new Set(h.rows.flatMap((c) => [c[1], c[3]]));
+    same(tints.size, 2, 'the cells have two tints in all; got ' + [...tints]);
+    ok(!tints.has(h.heads[0].bg) && !tints.has(h.heads[5].bg),
+       'the name\'s and the score\'s headings are not tinted; got '
+         + JSON.stringify(h.heads));
+    ok(h.heads.slice(1, 5).every((x) =>
+      contrast(rgbs(x.ink)[0], rgbs(x.bg)[0]) >= 4.5),
+       'the tinted headings are legible; got ' + JSON.stringify(h.heads));
+    closeOut(world, 'the headings\' tints');
+    await page.close();
+  }
+
+  {
     // Replicata: four earlier guessers: one exactly right, one leaning
     //   the right way by a hair on both poems, one leaning the wrong
     //   way by a hair, one exactly wrong. A stranger leans the right

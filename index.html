@@ -145,19 +145,21 @@ button.quiet{min-height:40px;padding:0 14px;font-size:15px}
 #tally{margin:0 0 14px;max-width:none}
 #tally p{margin:0 0 4px;max-width:72ch}
 #how{border-top:1px solid var(--rule);padding-top:14px}
-/* The table of guesses. A poem's two cells are tinted by the way that guess leaned: toward AI (the red the square shades to) or toward human (emoji-yellow). On a narrow screen the table scrolls sideways inside its own box, which is a little bigger than it looks so that a heading's focus ring is not cut off. */
+/* The table of guesses. A poem's two cells are tinted by the way that guess leaned: toward AI (the red the square shades to) or toward human (emoji-yellow). Its two headings are tinted the same way by the way reality leans. On a narrow screen the table scrolls sideways inside its own box, which is a little bigger than it looks so that a heading's focus ring is not cut off. */
 #tally .scroll{overflow-x:auto;margin:4px -6px 0;padding:6px}
 #tally table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 #tally th,#tally td{border-bottom:1px solid var(--rule);text-align:center}
 /* (the names stay put when the table scrolls sideways) */
 #tally th:first-child,#tally td:first-child{text-align:left;position:sticky;left:0;background:var(--paper)}
 #tally td{padding:.3em .75em}
-#tally td.ai{background:var(--ai)}
-#tally td.hu{background:var(--hu)}
+#tally .ai{background:var(--ai)}
+#tally .hu{background:var(--hu)}
 /* The visitor's own row is ruled off in ink and set in bold. */
 #tally tr[aria-current=true] td{font-weight:700;box-shadow:inset 0 2px var(--ink),inset 0 -2px var(--ink)}
 #tally tr[aria-current=true] td:first-child{box-shadow:inset 2px 0 var(--ink),inset 0 2px var(--ink),inset 0 -2px var(--ink)}
 #tally tr[aria-current=true] td:last-child{box-shadow:inset -2px 0 var(--ink),inset 0 2px var(--ink),inset 0 -2px var(--ink)}
+/* The headings, over the rows and apart from them: a heavier rule under them, as heavy as the one over the average guess. */
+#tally thead th{border-bottom:2px solid var(--ink)}
 /* The average guess, under the rows and apart from them: a heavier rule above it, and italics. */
 #tally tfoot td{border-top:2px solid var(--ink);border-bottom:0;font-style:italic}
 /* Each heading is a button that sorts by its column. Its triangle shows how the column is sorted now or, dimmed, how a click would sort it. */
@@ -519,6 +521,12 @@ const ending=p=>{assert(pct(p),"not a whole percent: "+p);const b=document.creat
 // CORNERS: the chances [A, B] of being AI that each corner of the
 // square stands for, by the class of the label that sits in it.
 const CORNERS={tl:[0,100],tr:[100,100],bl:[0,0],br:[100,0]};
+// atcut(snym): a name as the table shows it: up to and including its
+// first "@", and nothing after, so that an email address shows only
+// what comes before its domain (dreev, 2026-11-28: "in the results
+// table, don't show anything after the "@" (so we don't show full email
+// addresses)"). A name with no "@" shows whole.
+const atcut=snym=>snym.replace(/@.*/s,"@");
 // The table of guesses, column by column: its heading (dreev's words),
 // what a guess shows there, how two guesses compare there (negative
 // when the first goes first in ascending order), and the class that
@@ -526,7 +534,7 @@ const CORNERS={tl:[0,100],tr:[100,100],bl:[0,0],br:[100,0]};
 // and the score.
 const num=f=>(x,y)=>f(x)-f(y);
 const COLS=[
-  {head:"Name",show:x=>x.snym,cmp:(x,y)=>x.snym.localeCompare(y.snym,undefined,{sensitivity:"base"}),tint:()=>""},
+  {head:"Name",show:x=>atcut(x.snym),cmp:(x,y)=>atcut(x.snym).localeCompare(atcut(y.snym),undefined,{sensitivity:"base"}),tint:()=>""},
   {head:"Poem A",show:x=>WORD[lean(x.apai)],cmp:num(x=>x.apai>50),tint:x=>lean(x.apai)},
   {head:"Certainty A",show:x=>certainty(x.apai)+"%",cmp:num(x=>certainty(x.apai)),tint:x=>lean(x.apai)},
   {head:"Poem B",show:x=>WORD[lean(x.bpai)],cmp:num(x=>x.bpai>50),tint:x=>lean(x.bpai)},
@@ -617,10 +625,15 @@ function reveal(g,status){
   $("how").append($("notes").content.cloneNode(true));
   $("rec").textContent=REC[status];
   // The table's headings. Each is a button: a click sorts by its
-  // column, ascending, and a second click reverses that.
+  // column, ascending, and a second click reverses that. A heading is
+  // tinted as reality's cell in its column would be, so each poem's
+  // two headings show which way reality leans on it (dreev,
+  // 2026-11-28: "color-code the "Poem A" and "Certainty A" column
+  // headers yellow and "Poem B" and "Certainty B" red"), and a cell
+  // that matches its heading is a guess that leaned the right way.
   r.querySelector("thead tr").append(...COLS.map((c,i)=>{
     const th=document.createElement("th"),b=document.createElement("button");
-    th.scope="col";b.type="button";b.textContent=c.head;
+    th.scope="col";th.className=c.tint(t);b.type="button";b.textContent=c.head;
     b.addEventListener("click",()=>{order={col:i,dir:i===order.col?-order.dir:1};tally()});
     th.append(b);return th;
   }));
