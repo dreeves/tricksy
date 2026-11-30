@@ -305,7 +305,9 @@ Without googling or pangramming, can you tell whether these two poems are human-
 <p class="read" id="read" aria-live="polite"><span class="line"><span id="sa"></span><span class="pin"><span class="postit" id="postit" aria-hidden="true">Drag the dot above to make your prediction</span></span><span id="ea"></span></span><span class="line"><span id="sb"></span><span id="eb"></span></span></p>
 <!-- The name field's label (it is both the placeholder and the aria-label): "Your name". The visitor's guess is recorded, and shown to others, under whatever they type here. -->
 <!-- The name field and Submit are a form, and the name is required (at least one character that is not a space), so that a missing name is handled the way forms handle it. See the form's listeners in the script, which also hold the one message the browser shows for a missing name. -->
-<form class="lockrow" id="form"><input id="snym" type="text" maxlength="40" autocomplete="name" placeholder="Your name or email" aria-label="Your name or email" required><button id="lock" type="submit" disabled>Submit</button><span class="hint" id="hint"></span></form>
+<!-- The email field takes up to 254 characters, the longest an email address can be (RFC 5321 caps a path at 256 octets, its angle brackets included). A hush has room for 318 bytes (see hushkey.js). -->
+<!-- The field may be left empty, and whatever is in it is hushed (encrypted for dreev alone) before it leaves the browser: see hush in the script. -->
+<form class="lockrow" id="form"><input id="snym" type="text" maxlength="40" autocomplete="name" placeholder="Your name" aria-label="Your name" required><input id="email" type="email" maxlength="254" autocomplete="email" placeholder="Email (optional, kept private)" aria-label="Email (optional, kept private)"><button id="lock" type="submit" disabled>Submit</button><span class="hint" id="hint"></span></form>
 <!-- What locking in means: "Your guess is recorded under the name you type, and others who take this test can see it." -->
 <p class="small" id="state"><span id="consent">Your prediction will be quasi-public.</span></p>
 <div class="small" id="fail" hidden><p id="why"></p><button id="gShow" type="button" class="quiet llm">Show the answer anyway</button></div>
@@ -479,8 +481,9 @@ const pct=v=>Number.isInteger(v)&&v>=0&&v<=100;
 // dvid = the device id below; snym = the name the visitor typed;
 // apai, bpai = poem A's / poem B's probability of being AI, in whole
 // percent; tini = when the server recorded it; dvtz = the device's
-// time zone (DVTZ below).
-const valid=x=>!!x&&typeof x.dvid==="string"&&typeof x.snym==="string"&&pct(x.apai)&&pct(x.bpai)&&typeof x.dvtz==="string";
+// time zone (DVTZ below); hush = the email the visitor gave, if any,
+// hushed for dreev's eyes only (see hush below).
+const valid=x=>!!x&&typeof x.dvid==="string"&&typeof x.snym==="string"&&pct(x.apai)&&pct(x.bpai)&&typeof x.dvtz==="string"&&typeof x.hush==="string";
 const clamp=v=>Math.min(100,Math.max(0,Math.round(v)));
 // DVID: this device's (browser's) id, a uuid minted on the first visit
 // and kept in localStorage. A guess is recorded under it, first write
@@ -491,6 +494,20 @@ localStorage.setItem("tricksy-dvid",DVID);
 // such as America/Los_Angeles. It is recorded with the guess.
 const DVTZ=Intl.DateTimeFormat().resolvedOptions().timeZone;
 assert(typeof DVTZ==="string"&&DVTZ!=="","the browser reports no time zone");
+// HUSHKEY: dreev's public key, which hushes the email a visitor gives
+// (hush below). It is the base64 of the key's SPKI form, as hushkey.js
+// printed it. Its private half, the one thing that can read a hush, is
+// dreev's alone and lives outside this repo (unhush.js reads with it).
+const HUSHKEY="MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtwncguhSN27uv5RneWfmf+AJEbAwHwSPeZcw+tOz3rEkfR1t8WUMxbJDBOQuXyHwH3hCcOg/ICPhECYdlTTYoxJOFYFnGTW0nHDOBhHxu3a3HcR95El6Wet4UaFlmmm6LEBVSOZcpbvtwheQh1nNGiBkaMXAWD6yR0wAqbLOxFLlUwTu0r0R2VKJ9u/BDN1+k2qBI275WeasH/2qgOd2j2FXQ9NZtZQZy0fkxmmOe3yuKtnqpZzqGkF98zXsam9CetXi1lmw/m+o6iNCc05AaDyl5h1tE7MbJbcK5gtKB4Pc3LxuT+eeYrDM5a4JU8NqX5GPxbOoX1NJ++m3yEUk7hSrD7M6I4Q7YMXk0a3PYQcgkFmgts8YGV2We1mArmJ0Hw2adPiTiW0iJ5Nwr/Ik+/iVLYlIAfT705HXBUPiDcXFBH7Ibzfh2rjjjlXd8af6Z7fLK+h1Kp8a0A8keUTgQEILRRm/vTSVRJfeJiJy2sYBd6Np+okTFYzuxdLuBCC5AgMBAAE=";
+// hush(text): text encrypted for dreev's eyes only, with RSA-OAEP and
+// SHA-256 under HUSHKEY, as the 512 characters of base64 that the API
+// calls a hush. The email field is hushed even when it is empty, so
+// that nobody but dreev can tell who gave an email.
+async function hush(text){
+  const key=await crypto.subtle.importKey("spki",Uint8Array.from(atob(HUSHKEY),c=>c.charCodeAt(0)),{name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
+  const bytes=new Uint8Array(await crypto.subtle.encrypt({name:"RSA-OAEP"},key,new TextEncoder().encode(text)));
+  return btoa(String.fromCharCode(...bytes));
+}
 let rows=[],loaded=false,stalled=false,phase="ask",cur={apai:50,bpai:50},pending=null,dragging=false;
 const truth=()=>{const ai=KEY.ai;return{apai:ai==="A"?100:0,bpai:ai==="B"?100:0}};
 // accuracy: a guess's accuracy points, the number people are shown.
@@ -617,8 +634,9 @@ function reveal(g,status){
   phase="done";dragging=false;
   cur={apai:g.apai,bpai:g.bpai};draw();
   pad.classList.add("done");pad.setAttribute("aria-disabled","true");
-  // (the name field and the button stay where they are, grayed)
-  $("lock").disabled=true;$("snym").disabled=true;$("hint").textContent="";
+  // (the name and email fields and the button stay where they are,
+  // grayed)
+  $("lock").disabled=true;$("snym").disabled=true;$("email").disabled=true;$("hint").textContent="";
   const ai=KEY.ai,hu=ai==="A"?"B":"A",t=truth();
   for(const x of ["A","B"]){$("t"+x).classList.remove("maybe");$("x"+x).classList.remove("maybe")}
   for(const id of ["t","x","w"])$(id+ai).classList.add("llm");
@@ -764,10 +782,11 @@ function onRows(){
 }
 async function lockIn(){
   // (the form submits only with Submit live, which takes a dot that
-  // leans on both poems, and with a name the field accepts)
-  assert(phase==="ask"&&leaning(cur)&&$("snym").validity.valid,"the form let through a submit it should have refused");
+  // leans on both poems, and with a name, and an email or none, that
+  // the fields accept)
+  assert(phase==="ask"&&leaning(cur)&&$("snym").validity.valid&&$("email").validity.valid,"the form let through a submit it should have refused");
   phase="saving";const g={apai:cur.apai,bpai:cur.bpai};pending=g;dragging=false;
-  $("lock").disabled=true;$("snym").disabled=true;pad.classList.add("done");
+  $("lock").disabled=true;$("snym").disabled=true;$("email").disabled=true;pad.classList.add("done");
   $("consent").textContent="Recording your prediction…";
   // The opening read settles first. If it shows this browser has
   // already guessed, onRows reveals that guess and nothing is sent.
@@ -778,24 +797,29 @@ async function lockIn(){
   try{
     // (a plain string body keeps this a "simple" request: Apps Script
     // can't answer a CORS preflight)
-    adopt(await api({method:"POST",body:JSON.stringify({dvid:DVID,snym:$("snym").value,apai:g.apai,bpai:g.bpai,dvtz:DVTZ})}));
+    adopt(await api({method:"POST",body:JSON.stringify({dvid:DVID,snym:$("snym").value,apai:g.apai,bpai:g.bpai,dvtz:DVTZ,hush:await hush($("email").value)})}));
     assert(phase==="done","the API's reply lists no guess from this browser");
   }catch(err){fail(err)}
 }
 draw();gate();
-// The name field and Submit are a form. With a name in the field, a
-// press of Submit (or Enter in the field) submits it. Without one, the
-// browser refuses the way browsers do: it puts the cursor in the field
-// and shows a message by it, in dreev's words. The page adds a glow
-// (CSS: the field is :user-invalid from then on) and one shake.
+// The name field, the email field and Submit are a form. With a name
+// in the field, a press of Submit (or Enter in a field) submits it.
+// Without one, the browser refuses the way browsers do: it puts the
+// cursor in the field and shows a message by it, in dreev's words. The
+// page adds a glow (CSS: the field is :user-invalid from then on) and
+// one shake. The email field may be left empty, but what is in it must
+// be an email address, by the browser's own rule and in the browser's
+// own words, with the same glow and shake.
 // The name's one rule: at least one character that is not a space.
 // Breaking it makes the field invalid, with the message.
 const nameRule=()=>$("snym").setCustomValidity(/\S/.test($("snym").value)?"":"No anonymous guesses!");
 nameRule();
 $("snym").addEventListener("input",nameRule);
 $("form").addEventListener("submit",e=>{e.preventDefault();lockIn()});
-$("snym").addEventListener("invalid",()=>$("snym").classList.add("shake"));
-$("snym").addEventListener("animationend",()=>$("snym").classList.remove("shake"));
+for(const f of [$("snym"),$("email")]){
+  f.addEventListener("invalid",()=>f.classList.add("shake"));
+  f.addEventListener("animationend",()=>f.classList.remove("shake"));
+}
 // Handing the device to someone else: forget this browser's dvid and
 // start over, so the page mints a new one and the next person can guess.
 // The guess already recorded stays on record.

@@ -18,7 +18,10 @@
 //
 // Run: node quals/page-quals.js   (needs Chrome or Chromium installed)
 'use strict';
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const puppeteer = require('puppeteer-core');
@@ -74,6 +77,37 @@ const ROOMY = Number(lift(/@media\(min-width:(\d+)px\)\{\.legend\{/,
 // results. (Never write the word in a reply: see AGENTS.md.)
 const SKIP = lift(/const SKIP=location\.search==="\?(\w+)";/,
                   'const SKIP=location.search==="?<word>";');
+// [HSH] dreev's public key, which the page hushes (encrypts) emails
+// with. See hush in index.html.
+const HUSHKEY = lift(/const HUSHKEY="([A-Za-z0-9+/=]*)";/,
+                     'const HUSHKEY="<base64 of the key\'s SPKI form>";');
+// ...and a key pair of the quals' own, made by the script that makes
+// dreev's (hushkey.js). The page is served with this public key in
+// place of dreev's, and nothing else changed, so that the quals can
+// read what the page hushes.
+const TESTKEY = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tricksy-quals-'));
+  const file = path.join(dir, 'hush.pem');
+  const pub = execFileSync(process.execPath,
+                           [path.join(REPO, 'hushkey.js'), file],
+                           { encoding: 'utf8' }).trim();
+  const priv = fs.readFileSync(file);
+  fs.rmSync(dir, { recursive: true });
+  return { pub, priv };
+})();
+const SERVED = HTML.replace('const HUSHKEY="' + HUSHKEY + '";',
+                            () => 'const HUSHKEY="' + TESTKEY.pub + '";');
+ok(SERVED !== HTML, 'the page is served with the quals\' public key in'
+   + ' place of dreev\'s');
+// hushOf(text): text hushed as the page hushes it, under the quals' key
+// (for the guesses a qual seeds the sheet with). unhushed(hush): what
+// unhush.js reads out of a hush with the quals' private key.
+const hushOf = (text) => crypto.publicEncrypt({
+  key: crypto.createPublicKey({ key: Buffer.from(TESTKEY.pub, 'base64'),
+                                format: 'der', type: 'spki' }),
+  padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256',
+}, Buffer.from(text, 'utf8')).toString('base64');
+const unhushed = (hush) => require('../unhush').unhush(hush, TESTKEY.priv);
 
 // The static files the page's <head> points at, by address
 const STATIC = Object.fromEntries([
@@ -147,19 +181,22 @@ const DVID_RE =
 // address, warnings what the page told the console. tick is how long
 // the page's poll period lasts in this world: the real POLL_MS, unless
 // a qual about polling squeezes it. tz is the time zone the browser
-// reports.
+// reports. wire is every request the page made, as its address and
+// body.
 function makeWorld() {
   const gas = makeGas();
   return { gas, net: { GET: 'ok', POST: 'ok', PULSE: 'ok' },
            hold: { GET: null, POST: null },
            calls: [], pulses: [], warnings: [], strays: [], preflights: 0,
-           tick: POLL_MS, tz: 'America/New_York' };
+           wire: [], tick: POLL_MS, tz: 'America/New_York' };
 }
 const sheetRows = (world) => world.gas.__ss.sheets.guesses.cells.slice(1);
-// (a seeded guess comes from a browser in Vienna unless it says otherwise)
+// (a seeded guess comes from a browser in Vienna, and gave no email,
+// unless it says otherwise)
 const seed = (world, guesses) => guesses.forEach((g) => {
   const res = JSON.parse(world.gas.doPost({ postData: { contents:
-    JSON.stringify(Object.assign({ dvtz: 'Europe/Vienna' }, g)) } }).body);
+    JSON.stringify(Object.assign({ dvtz: 'Europe/Vienna', hush: hushOf('') },
+                                 g)) } }).body);
   ok(res.error === undefined, 'seeding ' + JSON.stringify(g) + ' works; got '
      + JSON.stringify(res));
 });
@@ -197,9 +234,10 @@ async function openPage(world, profile, viewport = DESKTOP, at = SITE) {
   page.on('request', async (req) => {
     const url = req.url();
     const method = req.method();
+    world.wire.push(url + ' ' + (req.postData() || ''));
     if (url === SITE || url === SITE + '?' + SKIP) {
       return req.respond({ status: 200,
-        contentType: 'text/html; charset=utf-8', body: HTML });
+        contentType: 'text/html; charset=utf-8', body: SERVED });
     }
     if (STATIC[url]) {
       return req.respond({ status: 200, contentType: STATIC[url].type,
@@ -276,6 +314,9 @@ const snap = (page) => page.evaluate(() => {
   return {
     snym: $('snym') ? { shown: shown($('snym')), disabled: $('snym').disabled,
                         value: $('snym').value } : null,
+    email: $('email') ? { shown: shown($('email')),
+                          disabled: $('email').disabled,
+                          value: $('email').value } : null,
     lock: { shown: shown($('lock')), disabled: $('lock').disabled },
     hint: text($('hint')),
     consent: shown($('consent')) ? text($('consent')) : null,
@@ -468,6 +509,28 @@ const others = [
   }
 
   {
+    // Replicata: read the public key in index.html (HUSHKEY), and the
+    //   one hushkey.js made for the quals.
+    // Expectata: each is a 3072-bit RSA public key, so the hushes the
+    //   page makes have the one shape Code.gs takes. (That dreev's
+    //   private key is the other half of HUSHKEY, only dreev can check:
+    //   unhush.js reads nothing otherwise.)
+    const bits = (b64) => {
+      try {
+        const k = crypto.createPublicKey({ key: Buffer.from(b64, 'base64'),
+                                           format: 'der', type: 'spki' });
+        return [k.asymmetricKeyType, k.asymmetricKeyDetails.modulusLength];
+      } catch (err) {
+        return String(err);
+      }
+    };
+    same(bits(TESTKEY.pub), ['rsa', 3072],
+         'hushkey.js makes a 3072-bit RSA key pair');
+    same(bits(HUSHKEY), ['rsa', 3072],
+         'HUSHKEY, dreev\'s public key, is a 3072-bit RSA key');
+  }
+
+  {
     // Replicata: read the published transcript of how the page was
     //   made: sourcery.html, which the page's footer links to, and the
     //   ledgers it is generated from (sourcery.LOGIN.jsonl), all in the
@@ -514,6 +577,12 @@ const others = [
          'the lock button starts grayed, not hidden');
     same(s.snym, { shown: true, disabled: false, value: '' },
          'the name field starts empty and editable');
+    same(s.email, { shown: true, disabled: false, value: '' },
+         'the email field starts empty and editable');
+    same(await page.$eval('#email', (el) => [el.type, el.required,
+                                             el.autocomplete]),
+         ['email', false, 'email'],
+         'the email field is for an email, which may be left out');
     same([s.hint, s.postit], ['', true],
          'an untouched dot gets no hint by the button: the sticky note'
            + ' says what to do');
@@ -1148,19 +1217,23 @@ const others = [
                             'the lock button sends a POST');
     const flying = await never(page, (z) => z.reveal || z.seals.length > 0,
       'nothing is revealed while the save is in flight');
-    same([flying.lock.disabled, flying.snym.disabled, flying.padDone],
-         [true, true, true],
-         'lock, name and square are frozen while the save is in flight');
+    same([flying.lock.disabled, flying.snym.disabled, flying.email.disabled,
+          flying.padDone], [true, true, true, true],
+         'lock, name, email and square are frozen while the save is in'
+           + ' flight');
     ok(flying.consent !== null && flying.consent !== ''
        && flying.consent !== asked,
        'the consent line gives way to a saving notice; got '
          + JSON.stringify(flying.consent));
     same(posts(world).length, 1, 'exactly one POST');
-    same(JSON.parse(posts(world)[0].body),
+    const { hush, ...sent } = JSON.parse(posts(world)[0].body);
+    same(sent,
          { dvid: mid.dvid, snym: 'Trixie', apai: 72, bpai: 38,
            dvtz: 'Pacific/Auckland' },
          'the POST carries the dvid, the snym, the two chances and the'
            + ' time zone');
+    same(unhushed(hush), '',
+         '...and the hush of the email field, left empty');
     ok(/^text\/plain/.test(posts(world)[0].type),
        'the POST is plain text, a "simple" request; got '
          + posts(world)[0].type);
@@ -1174,10 +1247,11 @@ const others = [
          'both poems get their bylines');
     same(s.rec, REC.recorded,
          'a guess recorded just now gets the status line for that');
-    same([s.lock, s.snym, s.after],
+    same([s.lock, s.snym, s.email, s.after],
          [{ shown: true, disabled: true },
-          { shown: true, disabled: true, value: 'Trixie' }, true],
-         'the lock and the name stay in place, grayed, and the'
+          { shown: true, disabled: true, value: 'Trixie' },
+          { shown: true, disabled: true, value: '' }, true],
+         'the lock, the name and the email stay in place, grayed, and the'
            + ' after-matter arrives');
     same(sheetRows(world).map((r) => r.slice(0, 4)).pop(),
          [s.dvid, 'Trixie', 72, 38], 'the sheet has her row');
@@ -1939,11 +2013,12 @@ const others = [
                   B: KEY.ai === 'B' ? KEY.aiWho : KEY.huWho },
          'both poems get their bylines');
     same(s.rec, REC.skipped, 'the status line is the one for a skip');
-    same([s.lock, s.snym, s.after],
+    same([s.lock, s.snym, s.email, s.after],
          [{ shown: true, disabled: true },
+          { shown: true, disabled: true, value: '' },
           { shown: true, disabled: true, value: '' }, true],
-         'Submit and the empty name field stay in place, grayed, and the'
-           + ' after-matter arrives');
+         'Submit and the empty name and email fields stay in place,'
+           + ' grayed, and the after-matter arrives');
     same(await page.evaluate(() => ['legend', 'star']
       .map((i) => document.getElementById(i).getClientRects().length > 0)),
          [true, true], 'the legend and the star are shown');
@@ -2111,6 +2186,128 @@ const others = [
     same([s.rec, sheetRows(world)[0][1]], [REC.recorded,
          long.slice(0, SNYM_MAX)], 'the longest legal name is recorded');
     closeOut(world, 'a long name');
+    await page.close();
+  }
+
+  {
+    // Replicata: Laurie, Gabe and Danny have guessed, giving no email.
+    //   A stranger aims, types the name Trixie and the email
+    //   trixie@example.org, and locks in. The page polls a while. Then
+    //   she reloads.
+    // Expectata: the email leaves the browser only hushed. The POST's
+    //   hush is the email exactly as typed, encrypted, and the sheet's
+    //   row holds that hush; the email itself is in no request the
+    //   page makes, before the save or after it. After the reveal the
+    //   email field stays in place, grayed, showing what she typed.
+    //   unhush.js, given the private key, reads her email back out of
+    //   the API's list, and an empty one for each of the other three.
+    //   After the reload the grayed field is empty: the page can't read
+    //   a hush.
+    const world = makeWorld();
+    world.tick = 100;
+    seed(world, others);
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await page.type('#email', 'trixie@example.org');
+    await lockIn(page);
+    const s = await until(page, (z) => z.reveal, 'the save reveals');
+    same([s.rec, posts(world).length], [REC.recorded, 1],
+         'the guess is recorded, in one POST');
+    const { hush } = JSON.parse(posts(world)[0].body);
+    same(unhushed(hush), 'trixie@example.org',
+         'the POST\'s hush is the email as typed, encrypted');
+    same(sheetRows(world).pop()[6], hush, 'the sheet\'s row holds that hush');
+    same(s.email, { shown: true, disabled: true, value: 'trixie@example.org' },
+         'the email field stays in place, grayed, showing what was typed');
+    await until(page, () => world.pulses.length >= 2,
+                'the page polls from the reveal on');
+    const plain = ['trixie@example.org',
+                   encodeURIComponent('trixie@example.org')];
+    same(world.wire.filter((w) => plain.some((p) => w.includes(p))), [],
+         'the email itself, as typed or as an address carries it, is in no'
+           + ' request the page makes');
+    same(JSON.parse(world.gas.doGet({ parameter: {} }).body).guesses
+      .map((g) => [g.snym, unhushed(g.hush)]),
+         [['Laurie', ''], ['Gabe', ''], ['Danny', ''],
+          ['Trixie', 'trixie@example.org']],
+         'unhush.js reads each guess\'s email out of the API\'s list');
+    await page.reload({ waitUntil: 'load' });
+    const back = await until(page, (z) => z.reveal,
+                             'after a reload the answer is shown');
+    same([back.snym.value, back.email],
+         ['Trixie', { shown: true, disabled: true, value: '' }],
+         'after a reload the grayed email field is empty');
+    closeOut(world, 'an email, given');
+    await page.close();
+  }
+
+  {
+    // Replicata: a stranger aims, types the name Trixie and, in the
+    //   email field, "trixie at example.org", and presses Submit. Then
+    //   she fixes it to "trixie@example.org" and presses Submit again.
+    // Expectata: the first press sends nothing. The browser refuses
+    //   the way browsers do, and the email field fusses as the name
+    //   field does: it is invalid, takes the cursor, glows and shakes
+    //   once. Nothing is frozen. The second press sends the guess,
+    //   hushing the email as fixed.
+    const world = makeWorld();
+    const page = await openPage(world, await profile());
+    await until(page, () => gets(world).length === 1,
+                'the page asks the API for the guesses');
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await page.type('#email', 'trixie at example.org');
+    await lockIn(page);
+    // (at once, as for the name field: the shake lasts .4s)
+    same(await page.evaluate(() => {
+      const el = document.getElementById('email');
+      return { valid: el.validity.valid,
+               glow: getComputedStyle(el).boxShadow !== 'none',
+               shaking: el.getAnimations().length > 0,
+               cursor: document.activeElement === el };
+    }), { valid: false, glow: true, shaking: true, cursor: true },
+         'the email field is invalid, takes the cursor, glows and shakes');
+    const s = await never(page, (z) => z.reveal || posts(world).length > 0,
+                          'a malformed email sends nothing');
+    same([s.lock.disabled, s.snym.disabled, s.email.disabled, s.padDone],
+         [false, false, false, false], 'nothing is frozen');
+    await page.$eval('#email', (el) => { el.value = ''; });
+    await page.type('#email', 'trixie@example.org');
+    await lockIn(page);
+    await until(page, (z) => z.reveal, 'the fixed email is saved');
+    same([posts(world).length,
+          unhushed(JSON.parse(posts(world)[0].body).hush)],
+         [1, 'trixie@example.org'], 'one POST, hushing the fixed email');
+    closeOut(world, 'a malformed email');
+    await page.close();
+  }
+
+  {
+    // Replicata: a stranger types the longest email address there can
+    //   be, 254 characters (RFC 5321 caps a path at 256 octets, its
+    //   angle brackets included), and one character more, then locks
+    //   in.
+    // Expectata: the field holds the 254 characters and no more, and
+    //   all 254 are hushed and read back whole: the longest email fits
+    //   in what one hush can hold.
+    const world = makeWorld();
+    const page = await openPage(world, await profile());
+    const longest = 'a'.repeat(64) + '@' + 'b'.repeat(63) + '.'
+      + 'c'.repeat(63) + '.' + 'd'.repeat(61);
+    same(longest.length, 254, 'the longest email is 254 characters');
+    same(await page.$eval('#email', (el) => el.maxLength), 254,
+         'the email field\'s maxlength is 254');
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await page.type('#email', longest + 'd');
+    same((await snap(page)).email.value, longest,
+         'the field holds 254 characters and no more');
+    await lockIn(page);
+    await until(page, (z) => z.reveal, 'the save reveals');
+    same(unhushed(JSON.parse(posts(world)[0].body).hush), longest,
+         'the longest email is hushed and read back whole');
+    closeOut(world, 'the longest email');
     await page.close();
   }
 
@@ -2426,9 +2623,10 @@ const others = [
     //   hint about a poem left on the fence,
     //   the notice that a guess is being recorded, the sentence shown
     //   when a save fails, and the line saying a guess wasn't recorded.
-    // Expectata: none of those is red, and neither is a name the
-    //   visitor types. What an LLM wrote still is: the diagnostic
-    //   inside the failure sentence.
+    // Expectata: none of those is red, nor is the email field's
+    //   placeholder (dreev's too), nor a name or an email the visitor
+    //   types. What an LLM wrote still is: the diagnostic inside the
+    //   failure sentence.
     const world = makeWorld();
     seed(world, others);
     const page = await openPage(world, await profile());
@@ -2439,6 +2637,8 @@ const others = [
       return { red: window.llmReds()[1],  // an LLM's red, on the desk
                lock: hue($('lock')),
                placeholder: hue($('snym'), '::placeholder'),
+               emailHolder: hue($('email'), '::placeholder'),
+               emailTyped: hue($('email')),
                typed: hue($('snym')), consent: hue($('consent')),
                hint: hue($('hint')),
                why: hue($('why')),
@@ -2454,6 +2654,8 @@ const others = [
        + c.placeholder);
     ok(c.consent !== c.red, 'the consent line is not LLM-red; got '
        + c.consent);
+    ok(c.emailHolder !== c.red, 'the email field\'s placeholder is not'
+       + ' LLM-red; got ' + c.emailHolder);
     // one arrow key leans poem A and leaves poem B on the fence: the
     // hint is about that
     await press(page, 'ArrowRight');
@@ -2463,8 +2665,11 @@ const others = [
        + ' got ' + c.hint);
     await aim(page, 72, 38);
     await page.type('#snym', 'Trixie');
+    await page.type('#email', 'trixie@example.org');
     c = await hues();
     ok(c.typed !== c.red, 'a typed name is not LLM-red; got ' + c.typed);
+    ok(c.emailTyped !== c.red, 'a typed email is not LLM-red; got '
+       + c.emailTyped);
     // locking in, with the reply held back: the notice that the guess
     // is being recorded
     const asked = (await snap(page)).consent;

@@ -7,7 +7,9 @@
 // Vocabulary (defined atop Code.gs): a GUESS is one visitor's verdict,
 // with fields dvid (their browser's uuid), snym (the name they typed),
 // apai and bpai (poem A's / poem B's probability of being AI, in whole
-// percent) and tini (when the server recorded it).
+// percent), tini (when the server recorded it), dvtz (their browser's
+// time zone) and hush (the email they gave, if any, encrypted for
+// dreev's eyes only).
 //
 // Run: node quals/gas-quals.js
 'use strict';
@@ -53,11 +55,15 @@ const refused = (res, naming, label) => {
 
 // A dvid is a lowercase v4 uuid, as crypto.randomUUID() mints
 const uuid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+// A hush is 512 characters of base64 (see Code.gs), and Code.gs can
+// check only its shape. So these stand in for real ones: base64 of 384
+// copies of the byte n, a different hush for each n.
+const hushOf = (n) => Buffer.alloc(384, n).toString('base64');
 const trixie = { dvid: uuid(1), snym: 'Trixie', apai: 72, bpai: 38,
-                 dvtz: 'America/Los_Angeles' };
+                 dvtz: 'America/Los_Angeles', hush: hushOf(1) };
 const danny = { dvid: uuid(2), snym: 'Danny', apai: 10, bpai: 90,
-                dvtz: 'Europe/Vienna' };
-const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini', 'dvtz'];
+                dvtz: 'Europe/Vienna', hush: hushOf(2) };
+const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini', 'dvtz', 'hush'];
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 {
@@ -76,7 +82,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const sh = gas.__ss.sheets.guesses;
   same(sh.cells, [HEAD], 'a new tab holds the header row and nothing else');
   same(peek(gas, 'HEAD'), HEAD,
-       'the schema is dvid, snym, apai, bpai, tini, dvtz');
+       'the schema is dvid, snym, apai, bpai, tini, dvtz, hush');
   ok(sh.frozenRows === 1, 'a new tab\'s header row is frozen');
   ok(sh.weights[1] === 'bold', 'a new tab\'s header row is bold');
   ok(sh.maxRows === peek(gas, 'ROWS') && sh.maxRows === 10000,
@@ -140,15 +146,15 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
      + JSON.stringify(res));
   ok(res.guesses.length === 1, 'the reply lists one guess');
   const g = res.guesses[0];
-  same([g.dvid, g.snym, g.apai, g.bpai, g.dvtz],
-       [trixie.dvid, 'Trixie', 72, 38, 'America/Los_Angeles'],
+  same([g.dvid, g.snym, g.apai, g.bpai, g.dvtz, g.hush],
+       [trixie.dvid, 'Trixie', 72, 38, 'America/Los_Angeles', hushOf(1)],
        'the reply carries the guess as sent');
   ok(ISO.test(g.tini) && t0 <= g.tini && g.tini <= t1,
      'the guess is stamped with the server\'s ISO time; got ' + g.tini);
   same(Object.keys(g), HEAD, 'a listed guess has exactly the schema\'s'
        + ' fields');
   same(cells(gas), [HEAD, [trixie.dvid, 'Trixie', 72, 38, g.tini,
-                           'America/Los_Angeles']],
+                           'America/Los_Angeles', hushOf(1)]],
        'row 2 holds the guess, chances as numbers');
   same(get(gas), res, 'GET afterwards lists the same guess');
 }
@@ -161,7 +167,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const gas = fresh();
   const first = post(gas, trixie);
   const second = post(gas, { dvid: trixie.dvid, snym: 'Trixie again',
-                             dvtz: 'Asia/Tokyo',
+                             dvtz: 'Asia/Tokyo', hush: hushOf(9),
                              apai: 5, bpai: 95 });
   same(second, first, 'a second guess under the same dvid changes nothing');
   ok(cells(gas).length === 2, 'the sheet still holds one guess');
@@ -198,21 +204,23 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   // Expectata: each is recorded exactly as sent.
   const gas = fresh();
   const legal = [
-    { dvid: uuid(1), snym: 'x', apai: 0, bpai: 100, dvtz: 'UTC' },
+    { dvid: uuid(1), snym: 'x', apai: 0, bpai: 100, dvtz: 'UTC',
+      hush: hushOf(1) },
     { dvid: uuid(2), snym: 'n'.repeat(40), apai: 49, bpai: 51,
-      dvtz: 'America/Argentina/Buenos_Aires' },
+      dvtz: 'America/Argentina/Buenos_Aires', hush: hushOf(2) },
     { dvid: uuid(3), snym: '  padded  ', apai: 100, bpai: 0,
-      dvtz: 'Etc/GMT+5' },
+      dvtz: 'Etc/GMT+5', hush: hushOf(3) },
     { dvid: uuid(4), snym: 'Ζωή 🐝', apai: 51, bpai: 49,
-      dvtz: 'America/Port-au-Prince' },
+      dvtz: 'America/Port-au-Prince', hush: hushOf(4) },
   ];
   legal.forEach((g) => {
     const res = post(gas, g);
     ok(res.error === undefined, 'legal guess ' + JSON.stringify(g)
        + ' is recorded; got ' + JSON.stringify(res));
   });
-  same(get(gas).guesses.map((g) => [g.dvid, g.snym, g.apai, g.bpai, g.dvtz]),
-       legal.map((g) => [g.dvid, g.snym, g.apai, g.bpai, g.dvtz]),
+  same(get(gas).guesses.map((g) => [g.dvid, g.snym, g.apai, g.bpai, g.dvtz,
+                                    g.hush]),
+       legal.map((g) => [g.dvid, g.snym, g.apai, g.bpai, g.dvtz, g.hush]),
        'legal extremes are listed exactly as sent');
   ok(peek(gas, 'SNYM_MAX') === 40, 'SNYM_MAX is 40');
 }
@@ -228,7 +236,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const before = JSON.stringify(cells(gas));
   const but = (changes) => Object.assign({}, danny, changes);
   const without = (f) => { const g = but({}); delete g[f]; return g; };
-  const shape = /exactly the fields dvid, snym, apai, bpai, dvtz/;
+  const shape = /exactly the fields dvid, snym, apai, bpai, dvtz, hush/;
   const bad = [
     ['null', 'null', shape],
     ['an array', '[]', shape],
@@ -240,6 +248,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
     ['no apai', without('apai'), shape],
     ['no bpai', without('bpai'), shape],
     ['no dvtz', without('dvtz'), shape],
+    ['no hush', without('hush'), shape],
     ['an extra field', but({ tini: '2026-11-27T00:00:00.000Z' }), shape],
     ['a non-string dvid', but({ dvid: 7 }), /\bdvid\b/],
     ['an uppercase dvid',
@@ -267,6 +276,21 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
      /\bdvtz\b/],
     ['a dvtz that is a formula', but({ dvtz: '=1+1' }), /\bdvtz\b/],
     ['an overlong dvtz', but({ dvtz: 'A/' + 'x'.repeat(63) }), /\bdvtz\b/],
+    ['a non-string hush', but({ hush: 5 }), /\bhush\b/],
+    ['an empty hush', but({ hush: '' }), /\bhush\b/],
+    ['a hush one character short', but({ hush: hushOf(2).slice(1) }),
+     /\bhush\b/],
+    ['a hush one character long', but({ hush: hushOf(2) + 'A' }),
+     /\bhush\b/],
+    ['a hush ending in base64 padding',
+     but({ hush: hushOf(2).slice(1) + '=' }), /\bhush\b/],
+    ['a hush in the URL-safe alphabet',
+     but({ hush: '-' + hushOf(2).slice(1) }), /\bhush\b/],
+    ['a hush with a line break in it',
+     but({ hush: hushOf(2).slice(0, 256) + '\n' + hushOf(2).slice(257) }),
+     /\bhush\b/],
+    ['an email in the clear', but({ hush: 'danny@example.org' }),
+     /\bhush\b/],
   ];
   bad.forEach(([what, body, naming]) => {
     refused(post(gas, body), naming, 'a guess with ' + what
@@ -297,7 +321,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
                  '<img src=x onerror=alert(1)>', 'two\nlines', '\ttab'];
   names.forEach((name, i) => {
     const res = post(gas, { dvid: uuid(i + 1), snym: name, apai: 60,
-                            bpai: 40, dvtz: 'UTC' });
+                            bpai: 40, dvtz: 'UTC', hush: hushOf(i + 1) });
     ok(res.error === undefined, 'name ' + JSON.stringify(name)
        + ' is recorded; got ' + JSON.stringify(res));
   });
@@ -306,9 +330,34 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   same(cells(gas).slice(1).map((r) => r[1]), names,
        'tricky names sit in the sheet as the exact characters sent');
   same(cells(gas).slice(1).map((r) => [typeof r[0], typeof r[2],
-                                       typeof r[3], typeof r[4], r[5]]),
-       names.map(() => ['string', 'number', 'number', 'string', 'UTC']),
-       'dvids, timestamps and time zones stay strings, chances stay numbers');
+                                       typeof r[3], typeof r[4], r[5],
+                                       typeof r[6]]),
+       names.map(() => ['string', 'number', 'number', 'string', 'UTC',
+                        'string']),
+       'dvids, timestamps, time zones and hushes stay strings, chances'
+         + ' stay numbers');
+}
+
+{
+  // Replicata: POST guesses whose hushes begin with "+" and with "/",
+  //   as base64 can. Sheets reads a leading "+" as a formula if it is
+  //   typed into a cell.
+  // Expectata: each hush comes back from GET, and sits in the sheet,
+  //   as exactly the characters sent.
+  const gas = fresh();
+  const hushes = [hushOf(0xf8), hushOf(0xff)];
+  same(hushes.map((h) => h[0]), ['+', '/'],
+       'the two hushes begin with "+" and "/"');
+  hushes.forEach((hush, i) => {
+    const res = post(gas, Object.assign({}, trixie, { dvid: uuid(i + 1),
+                                                      hush }));
+    ok(res.error === undefined, 'a hush beginning with ' + hush[0]
+       + ' is recorded; got ' + JSON.stringify(res));
+  });
+  same(get(gas).guesses.map((g) => g.hush), hushes,
+       'such hushes are listed as the exact characters sent');
+  same(cells(gas).slice(1).map((r) => r[6]), hushes,
+       'such hushes sit in the sheet as the exact characters sent');
 }
 
 {
@@ -344,7 +393,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
      'the lock is released after a refusal thrown while it was held');
   gas.__world.lock.held = true;  // another execution is mid-write
   const res = post(gas, { dvid: uuid(3), snym: 'Gabe', apai: 20, bpai: 80,
-                          dvtz: 'Africa/Lagos' });
+                          dvtz: 'Africa/Lagos', hush: hushOf(3) });
   ok(typeof res.error === 'string' && /Lock timeout/.test(res.error),
      'a busy lock refuses the save; got ' + JSON.stringify(res));
   ok(gas.__world.lock.held === true,
@@ -361,18 +410,18 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const tini = '2026-11-27T00:00:00.000Z';
   const sh = gas.__ss.sheets.guesses;
   for (let n = 1; n < sh.maxRows; n++) {
-    sh.cells.push([uuid(n), 'n' + n, 60, 40, tini, 'UTC']);
+    sh.cells.push([uuid(n), 'n' + n, 60, 40, tini, 'UTC', hushOf(1)]);
   }
   ok(sh.cells.length === sh.maxRows, 'the grid is full');
   const before = JSON.stringify(sh.cells);
   refused(post(gas, { dvid: uuid(sh.maxRows), snym: 'late', apai: 60,
-                      bpai: 40, dvtz: 'UTC' }),
+                      bpai: 40, dvtz: 'UTC', hush: hushOf(2) }),
           /"guesses" tab is full \(10000 rows\).*add rows/,
           'a guess past the grid\'s last row is refused with marching'
             + ' orders');
   ok(JSON.stringify(sh.cells) === before, 'a full sheet is left untouched');
   ok(post(gas, { dvid: uuid(1), snym: 'n1', apai: 60, bpai: 40,
-                 dvtz: 'UTC' }).guesses.length
+                 dvtz: 'UTC', hush: hushOf(1) }).guesses.length
      === sh.maxRows - 1, 'an earlier guesser still gets the list back');
 }
 
@@ -384,7 +433,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const gas = fresh();
   post(gas, trixie);
   cells(gas)[0][1] = 'who';
-  const drift = /schema drift.*\[dvid, who, apai, bpai, tini, dvtz\].*\[dvid, snym, apai, bpai, tini, dvtz\]/;
+  const drift = /schema drift.*\[dvid, who, apai, bpai, tini, dvtz, hush\].*\[dvid, snym, apai, bpai, tini, dvtz, hush\]/;
   refused(get(gas), drift, 'GET refuses a hand-edited header row');
   refused(post(gas, danny), drift, 'POST refuses a hand-edited header row');
   ok(cells(gas).length === 2, 'no guess is written under a drifted header');
@@ -399,16 +448,16 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const tini = '2026-11-27T00:00:00.000Z';
   const seeded = () => {
     const gas = fresh();
-    cells(gas).push([uuid(1), 'Trixie', 72, 38, tini, 'UTC'],
-                    [uuid(2), 'Danny', 10, 90, tini, 'UTC'],
-                    [uuid(3), 'Gabe', 20, 80, tini, 'UTC']);
+    cells(gas).push([uuid(1), 'Trixie', 72, 38, tini, 'UTC', hushOf(1)],
+                    [uuid(2), 'Danny', 10, 90, tini, 'UTC', hushOf(2)],
+                    [uuid(3), 'Gabe', 20, 80, tini, 'UTC', hushOf(3)]);
     return gas;
   };
   let gas = seeded();
   same(get(gas).guesses.map((g) => g.snym), ['Trixie', 'Danny', 'Gabe'],
        'well-formed hand-entered rows are listed');
   gas = seeded();
-  cells(gas)[2] = ['', '', '', '', '', ''];
+  cells(gas)[2] = ['', '', '', '', '', '', ''];
   refused(get(gas), /row 3 of the "guesses" tab/,
           'a blank row between guesses is refused by row number');
   gas = seeded();
@@ -424,6 +473,11 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   refused(get(gas), /row 3 of the "guesses" tab.*\bdvtz\b/,
           'a hand-typed time zone that is no time zone is refused');
   gas = seeded();
+  cells(gas)[2][6] = '';
+  refused(get(gas), /row 3 of the "guesses" tab.*\bhush\b/,
+          'a row whose hush was left blank is refused by row number and'
+            + ' field');
+  gas = seeded();
   cells(gas)[3][0] = uuid(1);
   refused(get(gas), /share the dvid 00000000-0000-4000-8000-000000000001/,
           'two rows under one dvid are refused, naming it');
@@ -432,8 +486,9 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 }
 
 {
-  // Replicata: the operator keeps notes in column G, filled down well
-  //   past the last guess (to row 50). Then a new guess arrives.
+  // Replicata: the operator keeps notes in column H, the first column
+  //   right of the schema's, filled down well past the last guess (to
+  //   row 50). Then a new guess arrives.
   // Expectata: the notes are invisible to the API: GET lists only the
   //   real guesses, and the new guess lands in the row right under the
   //   last one, not under the notes.
@@ -442,8 +497,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   const sh = gas.__ss.sheets.guesses;
   for (let r = 0; r < 50; r++) {
     while (sh.cells.length <= r) sh.cells.push([]);
-    while (sh.cells[r].length < 7) sh.cells[r].push('');
-    sh.cells[r][6] = 'note ' + (r + 1);
+    while (sh.cells[r].length < 8) sh.cells[r].push('');
+    sh.cells[r][7] = 'note ' + (r + 1);
   }
   same(get(gas).guesses.map((g) => g.snym), ['Trixie'],
        'side-column notes below the guesses are not guesses');
@@ -452,8 +507,40 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
        'a guess is recorded beside the notes');
   same(sh.cells[2].slice(0, 2), [danny.dvid, 'Danny'],
        'the new guess lands in row 3, right under the last guess');
-  ok(sh.cells[2][6] === 'note 3' && sh.cells[49][6] === 'note 50',
+  ok(sh.cells[2][7] === 'note 3' && sh.cells[49][7] === 'note 50',
      'the notes are untouched');
+}
+
+{
+  // Replicata: the tab as the code before hush built it: six columns,
+  //   holding Trixie's and Danny's guesses. The code with hush is
+  //   deployed and the page GETs. Then the operator migrates the tab
+  //   by hand: types "hush" into G1 and pastes a hush into each
+  //   guess's cell in column G. The page GETs again, and Gabe guesses.
+  // Expectata: before the migration, GET refuses with schema drift,
+  //   quoting the header found (no hush) and the header expected.
+  //   After it, GET lists both old guesses with their hushes, and
+  //   Gabe's guess lands in row 4, under them.
+  const gas = fresh();
+  const tini = '2026-11-27T00:00:00.000Z';
+  const sh = gas.__ss.sheets.guesses;
+  sh.cells = [HEAD.slice(0, 6),
+              [uuid(1), 'Trixie', 72, 38, tini, 'UTC'],
+              [uuid(2), 'Danny', 10, 90, tini, 'UTC']];
+  refused(get(gas), /schema drift.*\[dvid, snym, apai, bpai, tini, dvtz, \].*\[dvid, snym, apai, bpai, tini, dvtz, hush\]/,
+          'an unmigrated six-column tab is refused as schema drift');
+  sh.cells[0].push('hush');
+  sh.cells[1].push(hushOf(1));
+  sh.cells[2].push(hushOf(2));
+  same(get(gas).guesses.map((g) => [g.snym, g.hush]),
+       [['Trixie', hushOf(1)], ['Danny', hushOf(2)]],
+       'the migrated tab lists the old guesses with their hushes');
+  same(post(gas, { dvid: uuid(3), snym: 'Gabe', apai: 20, bpai: 80,
+                   dvtz: 'Africa/Lagos', hush: hushOf(3) })
+         .guesses.map((g) => g.snym), ['Trixie', 'Danny', 'Gabe'],
+       'a new guess joins them');
+  same(sh.cells[3].slice(0, 2), [uuid(3), 'Gabe'],
+       'the new guess lands in row 4');
 }
 
 console.log('gas-quals: ' + passed + ' checks passed');

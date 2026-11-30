@@ -15,6 +15,11 @@
 //   dvtz  device time zone: the IANA name the visitor's browser
 //         reports, such as America/Los_Angeles (dreev's word, for the
 //         one location clue the page collects)
+//   hush  the email the visitor gave, if any, hushed: encrypted in
+//         their browser with dreev's public key (HUSHKEY in
+//         index.html), so that only dreev's private key can read it.
+//         An empty field is encrypted too, so nobody else can tell who
+//         gave an email. (`node unhush.js <key file>` decrypts them.)
 // apai and bpai run from 0 to 100 and are never 50 (the page makes
 // everyone lean).
 //
@@ -23,7 +28,7 @@
 
 const TAB = 'guesses';
 // The header row IS the schema: every row is read by position.
-const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini', 'dvtz'];
+const HEAD = ['dvid', 'snym', 'apai', 'bpai', 'tini', 'dvtz', 'hush'];
 // How deep a newborn tab's grid is made. A guess needs a grid row to
 // land in, so this is how many rows the tab can hold before record()
 // refuses.
@@ -40,6 +45,11 @@ const TINI_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 // doesn't hold still passes.)
 const DVTZ_RE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/;
 const DVTZ_MAX = 64;
+// The shape of a hush: what RSA-OAEP makes under a 3072-bit key, 384
+// bytes, in base64, which is exactly 512 characters with no padding.
+// (The shape, not the sense: only dreev's private key can tell a real
+// hush from noise.)
+const HUSH_RE = /^[A-Za-z0-9+\/]{512}$/;
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -55,13 +65,14 @@ function doPost(e) {
   return respond(function () {
     const req = JSON.parse(e.postData.contents);
     assert(req !== null && typeof req === 'object' && !Array.isArray(req)
-           && Object.keys(req).sort().join() === 'apai,bpai,dvid,dvtz,snym',
+           && Object.keys(req).sort().join()
+              === 'apai,bpai,dvid,dvtz,hush,snym',
            'the request is not a JSON object with exactly the fields'
-           + ' dvid, snym, apai, bpai, dvtz: '
+           + ' dvid, snym, apai, bpai, dvtz, hush: '
            + JSON.stringify(req).slice(0, 80));
     const guess = { dvid: req.dvid, snym: req.snym, apai: req.apai,
                     bpai: req.bpai, tini: new Date().toISOString(),
-                    dvtz: req.dvtz };
+                    dvtz: req.dvtz, hush: req.hush };
     checkGuess(guess, 'the request');
     return withLock(function () { return record(guess); });
   });
@@ -108,6 +119,9 @@ function checkGuess(g, whose) {
          && DVTZ_RE.test(g.dvtz),
          whose + ': dvtz is not a time zone name of at most ' + DVTZ_MAX
          + ' characters');
+  assert(typeof g.hush === 'string' && HUSH_RE.test(g.hush),
+         whose + ': hush is not 512 characters of base64 (an email'
+         + ' encrypted for dreev)');
 }
 
 // The guesses tab, built by whichever request first finds it missing:

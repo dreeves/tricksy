@@ -52,8 +52,8 @@ artifact "A Tricksy Turing Test", whose data store this replaces.
 
 - Sheet: <https://docs.google.com/spreadsheets/d/12iPdJs573dy6AQeXmAu6_Csf5HJaGRF1u5KQNUqbduw>,
   owned by dreeves@gmail.com. Tab `guesses`,
-  columns `dvid, snym, apai, bpai, tini, dvtz`
-  (defined atop Code.gs). The page's polling works only while the
+  columns `dvid, snym, apai, bpai, tini, dvtz, hush`
+  (defined atop Code.gs; `hush` since 2026-11-29: see The email). The page's polling works only while the
   Sheet is shared as "Anyone with the link: Viewer" (see Polling), as
   it has been since 2026-11-28.
 - Script: <https://script.google.com/d/1nUqih3q2hWSzTzEnARX7q211E6bYbW3Gh_XKnZUQNJ_8PM7YAEEnnAO5/edit>,
@@ -193,6 +193,15 @@ deploy's live check was served by the old code, which rebuilt the tab
 with the old columns. (That check only asks that GET lists guesses,
 which the old code does too.)
 
+A column added at the right end can instead go in without losing the
+rows, because the old code reads only its own columns and ignores
+anything to their right (a gas qual pins both halves of this). Before
+the deploy, type the new heading into row 1's next free cell and fill
+that column, for every row, with a value the new code accepts. Then
+deploy, then push the page. A guess that arrives between the fill and
+the deploy lands without the new cell, and the new code refuses its
+row by number until it is filled.
+
 Generalizing the columns to any number of poems (README, [GEN]) is
 shelved as of 2026-11-28. It can be done later without loss: each row
 already holds who (`dvid`, `snym`), when (`tini`) and the two chances,
@@ -251,9 +260,11 @@ whose.
 
 New LLM copy goes in as Latin with a TODO comment above it (rule 7),
 in red, for dreev to replace. When he has, the red comes off in the
-same change. None is waiting as of 2026-11-28. The square's label for
-screen readers cannot be red, so dreev marked it in words: it opens
-"Claude:".
+same change. The square's label for screen readers cannot be red, so
+dreev marked it in words: it opens "Claude:". None is waiting as of
+2026-11-29, when dreev replaced the email field's Latin label with
+"Email (optional, kept private)" and dropped the Latin note on who can
+read an email.
 
 LLM-written text has no first-person pronouns: Claude is "Claude".
 Quotations and the poems are exempt. A qual scans the red text for
@@ -512,3 +523,52 @@ as in tauction.
   sent. A guess submitted while the read is out is saved as from the
   plain address: it was made before the answer showed. The reveal
   doesn't scroll, as for a guess from an earlier visit.
+
+## The email ([HSH])
+
+- An optional email field, readable by dreev alone (2026-11-29). The
+  Sheet is public (see Polling) and GET lists every field, so the
+  email is encrypted in the visitor's browser before it is sent:
+  dreev's choice, over a second, private spreadsheet, which would have
+  widened the script's one OAuth scope to all of dreev's spreadsheets.
+  The encrypted email is a guess's `hush` (Opus 5.5's word, put to
+  dreev 2026-11-29).
+- Scheme: RSA-OAEP with SHA-256 under a 3072-bit key, through the
+  browser's Web Crypto (`hush()` in index.html). A hush is 384 bytes,
+  512 characters of base64, the one shape Code.gs checks (it can check
+  nothing else). It holds up to 318 bytes. The field's maxlength is
+  254, the longest an email address can be, and the browser's email
+  rule keeps what it holds to ASCII.
+- An empty field is hushed too, so every row has a hush, nobody but
+  dreev can tell who gave an email, and no code anywhere branches on
+  "no email".
+- Keys: `node hushkey.js <file>` makes a pair. It writes the private
+  key to the file (PKCS#8 PEM, mode 600, never over an existing file)
+  and prints the public key, which index.html holds as `HUSHKEY`.
+  dreev's private key is `~/.ssh/tricksy-hush.pem`, made with it on
+  2026-11-29 by Opus 5.5 on dreev's machine and never displayed. A
+  round trip that day (Node encrypting with `HUSHKEY`'s key, unhush.js
+  decrypting with the file) showed the two are a pair. Losing the file
+  loses every email.
+- Reading: `node unhush.js <private key file>` GETs the live API and
+  prints one JSON line per guess: the name, and the email ("" for
+  none).
+- Quals: page-quals makes a pair of its own with hushkey.js and serves
+  the page with that public key in place of `HUSHKEY`, so it can read
+  what the page sends. A static qual checks that `HUSHKEY` is a
+  3072-bit RSA key; that the file in ~/.ssh is its other half, only a
+  round trip like the one above shows.
+- The page never reads a hush. After the reveal the grayed email field
+  shows what was typed on that visit; on a later visit it is empty,
+  while the grayed name field shows the name on record.
+- Shipped 2026-11-29, in this order. First the live tab, in place
+  (see Schema changes): dreev typed "hush" into G1, and Opus 5.5 wrote
+  a hush of "" into each of the 11 guesses' rows through the Google
+  Sheets connector, then checked them against the private key. (A
+  hush can begin with "+", which Sheets takes for a formula; those 11
+  were drawn so that none did.) Then `npm run deploy` (deployment
+  version 5), then dreev pushed the page. Between those two the old
+  page's saves were refused, since they carried no hush. A page pushed
+  before the deploy fails every read, since its check of each listed
+  guess wants a hush: dreev's dev page showed ERROR 0153 for that
+  reason while the page was ahead of the API.
