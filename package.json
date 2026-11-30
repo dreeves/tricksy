@@ -2,12 +2,14 @@
   "name": "tricksy",
   "private": true,
   "scripts": {
-    "quals": "node quals/gas-quals.js && node quals/page-quals.js && node quals/pics-quals.js",
+    "quals": "node quals/gas-quals.js && npm run quals:lines && node quals/page-quals.js && node quals/pics-quals.js",
+    "quals:lines": "node quals/lines-quals.js",
     "deploy": "node deploy.js",
     "pics": "node pics.js"
   },
   "devDependencies": {
     "@google/clasp": "^3.3.0",
+    "playwright-core": "^1.65.0",
     "puppeteer-core": "^25.3.0"
   }
 }

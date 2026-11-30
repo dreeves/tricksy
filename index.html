@@ -150,8 +150,15 @@ button.quiet{min-height:40px;padding:0 14px;font-size:15px}
 #tally table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 #tally th,#tally td{border-bottom:1px solid var(--rule);text-align:center}
 /* (the names stay put when the table scrolls sideways) */
-#tally th:first-child,#tally td:first-child{text-align:left;position:sticky;left:0;background:var(--paper)}
+#tally th:first-child,#tally td:first-child{text-align:left;position:sticky;left:0;z-index:1;background:var(--paper)}
 #tally td{padding:.3em .75em}
+/* Line numbers live in the margin of the pinned names. The gutter fits
+   the widest number, so names line up across a change in digit count. */
+#tally table{--line-width:calc(var(--line-digits) * .625rem);--line-gap:.6rem}
+#tally .numbered{display:grid;grid-template-columns:var(--line-width) auto;column-gap:var(--line-gap);align-items:baseline}
+#tally .lineno{justify-self:end;color:var(--soft);font-size:.875rem}
+#tally .lineno::before{content:attr(data-line)}
+#tally th:first-child button{text-indent:calc(var(--line-width) + var(--line-gap))}
 #tally .ai{background:var(--ai)}
 #tally .hu{background:var(--hu)}
 /* The visitor's own row is ruled off in ink and set in bold. */
@@ -694,7 +701,16 @@ function tally(){
   // The body: a row for each guess, sorted as `order` says. Ties keep
   // their order of arrival.
   [...t.querySelectorAll("th")].forEach((th,i)=>th.setAttribute("aria-sort",i===order.col?WAY[order.dir]:"none"));
-  t.querySelector("tbody").replaceChildren(...rows.slice().sort((p,q)=>order.dir*COLS[order.col].cmp(p,q)).map(row));
+  const sorted=rows.slice().sort((p,q)=>order.dir*COLS[order.col].cmp(p,q));
+  t.style.setProperty("--line-digits",String(sorted.length).length);
+  t.querySelector("tbody").replaceChildren(...sorted.map((x,i)=>{
+    const tr=row(x),name=tr.cells[0];
+    const label=document.createElement("span"),line=document.createElement("span");
+    label.className="numbered";line.className="lineno";line.dataset.line=i+1;
+    label.append(line,name.firstChild);
+    name.append(label);
+    return tr;
+  }));
   // Under it, apart, the average guess (dreev's name for it), scored
   // like any guess. With no guesses there is no average.
   const n=rows.length,avg=f=>Math.round(rows.reduce((s,x)=>s+x[f],0)/n);

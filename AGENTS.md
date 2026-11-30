@@ -88,10 +88,14 @@ TAX") and an appendix on making a Sheet writable from a static site.
 
 ## Quals
 
-`npm run quals` runs three suites. The first two touch no network:
+`npm run quals` runs four suites. The first three touch no network:
 
 - [quals/gas-quals.js](quals/gas-quals.js): the real Code.gs on an
   in-memory fake spreadsheet ([quals/fake-gas.js](quals/fake-gas.js)).
+- [quals/lines-quals.js](quals/lines-quals.js): the numbered results
+  table in Playwright WebKit, with the same fake spreadsheet. Install
+  the browser with `npx playwright-core install webkit`. Run this
+  suite alone with `npm run quals:lines`.
 - [quals/page-quals.js](quals/page-quals.js): the real index.html in
   headless Chrome at its real URL, with API requests answered by the
   real Code.gs on the fake. Screenshots land in quals/screenshots/.
@@ -451,6 +455,10 @@ as in tauction.
   and no read has worked since: then a notice says so.
 - On a narrow screen the table scrolls sideways inside its own box,
   and the Name column stays put.
+- Each guess has its line number beside the name, in the same pinned
+  cell. Numbers run from 1 in display order, including through ties,
+  and follow the order after a sort or a new guess. The average has
+  no line number.
 
 ## Polling ([POL]), tauction's way
 
