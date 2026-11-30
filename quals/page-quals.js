@@ -69,6 +69,11 @@ const POLL_MS = Number(lift(/const POLL_MS=(\d+);/,
 // how wide the page must be for the legend to stand beside the square
 const ROOMY = Number(lift(/@media\(min-width:(\d+)px\)\{\.legend\{/,
                           '@media(min-width:<pixels>px){.legend{...}}'));
+// [SEC] the secret word. The page's address with "?" and the word
+// appended is the secret address, which skips the test and shows the
+// results. (Never write the word in a reply: see AGENTS.md.)
+const SKIP = lift(/const SKIP=location\.search==="\?(\w+)";/,
+                  'const SKIP=location.search==="?<word>";');
 
 // The static files the page's <head> points at, by address
 const STATIC = Object.fromEntries([
@@ -160,7 +165,9 @@ const seed = (world, guesses) => guesses.forEach((g) => {
 });
 
 let browser;
-async function openPage(world, profile, viewport = DESKTOP) {
+// (at: the address the visitor opens: the page itself, unless a qual
+// says otherwise)
+async function openPage(world, profile, viewport = DESKTOP, at = SITE) {
   const page = await profile.newPage();
   await page.setViewport(viewport);
   await page.emulateTimezone(world.tz);
@@ -190,7 +197,7 @@ async function openPage(world, profile, viewport = DESKTOP) {
   page.on('request', async (req) => {
     const url = req.url();
     const method = req.method();
-    if (url === SITE) {
+    if (url === SITE || url === SITE + '?' + SKIP) {
       return req.respond({ status: 200,
         contentType: 'text/html; charset=utf-8', body: HTML });
     }
@@ -257,7 +264,7 @@ async function openPage(world, profile, viewport = DESKTOP) {
     world.strays.push(method + ' ' + url);
     return req.abort('failed');
   });
-  await page.goto(SITE, { waitUntil: 'load' });
+  await page.goto(at, { waitUntil: 'load' });
   return page;
 }
 
@@ -458,6 +465,23 @@ const others = [
                      /\.catch\(\s*(?:\([^)]*\)|\w+)\s*=>\s*\{\s*\}\s*\)/g]
       .flatMap((re) => script.match(re) || []);
     same(empties, [], 'no empty catch in the page\'s script');
+  }
+
+  {
+    // Replicata: read the published transcript of how the page was
+    //   made: sourcery.html, which the page's footer links to, and the
+    //   ledgers it is generated from (sourcery.LOGIN.jsonl), all in the
+    //   repo's root.
+    // Expectata: the secret word that skips the test ([SEC]) is in
+    //   none of them, in any case (dreev, README: "at least keep it out
+    //   of the sourcery transcript").
+    const ledgers = fs.readdirSync(REPO).filter((f) => /^sourcery\./.test(f));
+    ok(ledgers.includes('sourcery.html'),
+       'the transcript the footer links to is there to read; got '
+         + JSON.stringify(ledgers));
+    same(ledgers.filter((f) => fs.readFileSync(path.join(REPO, f), 'utf8')
+      .toLowerCase().includes(SKIP.toLowerCase())), [],
+         'the secret word is in no sourcery file');
   }
 
   {
@@ -1886,6 +1910,164 @@ const others = [
   }
 
   {
+    // Replicata: Laurie, Gabe and Danny have guessed. A stranger who
+    //   would rather not guess opens the secret address that skips the
+    //   test ([SEC]), then clicks the square.
+    // Expectata: the page shows the answer once its opening read
+    //   lands: the seal on the AI's poem, both bylines, the star, the
+    //   legend, the after-matter, and the table of the three guesses,
+    //   most accuracy points first,
+    //   with a white dot for each and the average guess under them.
+    //   The stranger has no guess: no row is marked as theirs, and
+    //   their dot stays where it started, mid-square, without the
+    //   pulse or the sticky note that ask for a drag (the square takes
+    //   none now: the click leaves it be), so the two sentences under
+    //   the square say 50/50 for both poems. The name field (empty) and
+    //   Submit stay in place, grayed. The status line is the skip's.
+    //   Nothing is sent: one GET, no POST, the sheet as it was. And
+    //   from then on the page takes the pulse, as any revealed page
+    //   does.
+    const world = makeWorld();
+    world.tick = 100;
+    seed(world, others);
+    const page = await openPage(world, await profile(), DESKTOP,
+                                SITE + '?' + SKIP);
+    const s = await until(page, (z) => z.reveal,
+                          'the secret address shows the answer');
+    same(s.seals, [KEY.ai], 'the seal lands on the AI\'s poem');
+    same(s.who, { A: KEY.ai === 'A' ? KEY.aiWho : KEY.huWho,
+                  B: KEY.ai === 'B' ? KEY.aiWho : KEY.huWho },
+         'both poems get their bylines');
+    same(s.rec, REC.skipped, 'the status line is the one for a skip');
+    same([s.lock, s.snym, s.after],
+         [{ shown: true, disabled: true },
+          { shown: true, disabled: true, value: '' }, true],
+         'Submit and the empty name field stay in place, grayed, and the'
+           + ' after-matter arrives');
+    same(await page.evaluate(() => ['legend', 'star']
+      .map((i) => document.getElementById(i).getClientRects().length > 0)),
+         [true, true], 'the legend and the star are shown');
+    same([s.names, s.scores], [ranked(others).map((g) => g.snym),
+                               ranked(others).map(accuracy)],
+         'the table lists the three guesses, most accuracy points first');
+    same([s.mine, s.otherDots, s.foot.length], [[false, false, false], 3, 1],
+         'no row is the stranger\'s; a white dot for each of the three; the'
+           + ' average guess under them');
+    same([s.apai, s.bpai, s.postit], [50, 50, false],
+         'the stranger\'s dot stays mid-square, with no sticky note');
+    same(await page.evaluate(() => document.getElementById('dot')
+      .classList.contains('fresh')), false, 'the dot does not pulse');
+    same(s.lines.map(reads), [['50/50'], ['50/50']],
+         'the two sentences under the square say 50/50 for both poems');
+    const box = await page.evaluate(() => {
+      const el = document.getElementById('pad');
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    });
+    await page.mouse.click(box.x + box.w * 0.72, box.y + box.h * 0.62);
+    const t = await snap(page);
+    same([t.apai, t.bpai, t.lock.disabled], [50, 50, true],
+         'a click on the square after the skip moves nothing');
+    same([gets(world).length, posts(world).length, sheetRows(world).length],
+         [1, 0, 3], 'one GET, no POST, the sheet as it was');
+    await until(page, () => world.pulses.length >= 2,
+                'the page takes the pulse from the reveal on');
+    same(await firstPersons(page), [],
+         'no first-person pronoun in what the skip shows');
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-skip.png'),
+                            fullPage: true });
+    closeOut(world, 'the secret address');
+    await page.close();
+  }
+
+  {
+    // Replicata: Trixie guesses on her browser, then opens the secret
+    //   address there.
+    // Expectata: the page she gets on any visit: her dot where she left
+    //   it, her name in the grayed field, her row marked as hers, a
+    //   white dot for each of the other three, and the status line for
+    //   a guess from an earlier visit. Nothing new is sent.
+    const world = makeWorld();
+    seed(world, others);
+    const page = await openPage(world, await profile());
+    await until(page, () => gets(world).length === 1,
+                'the page asks the API for the guesses');
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await lockIn(page);
+    await until(page, (z) => z.reveal, 'her save reveals the answer');
+    await page.goto(SITE + '?' + SKIP, { waitUntil: 'load' });
+    const back = await until(page, (z) => z.reveal && z.names.length === 4,
+                             'the secret address shows her the answer');
+    same([back.apai, back.bpai, back.rec], [72, 38, REC.earlier],
+         'her dot and the status line come from her record');
+    same(back.snym, { shown: true, disabled: true, value: 'Trixie' },
+         'the grayed name field shows her name');
+    const all = others.concat([{ snym: 'Trixie', apai: 72, bpai: 38 }]);
+    same([back.mine, back.otherDots],
+         [ranked(all).map((g) => g.snym === 'Trixie'), 3],
+         'her row alone is marked as hers, and the other three are dots');
+    same(posts(world).length, 1, 'the secret address sends no second POST');
+    closeOut(world, 'the secret address, after a guess');
+    await page.close();
+  }
+
+  {
+    // Replicata: the wire to the API is dead. A stranger opens the
+    //   secret address.
+    // Expectata: the answer is shown all the same, once the opening
+    //   read has failed, and the tally says that the guesses can't be
+    //   loaded. Nothing is sent but the one failed GET.
+    const world = makeWorld();
+    world.gas.doGet({ parameter: {} });  // (the sheet has its empty tab)
+    world.net.GET = 'down';
+    const page = await openPage(world, await profile(), DESKTOP,
+                                SITE + '?' + SKIP);
+    const t = await until(page, (z) => z.reveal,
+                          'the secret address shows the answer, read or no read');
+    same(t.rec, REC.skipped, 'the status line is the one for a skip');
+    ok(t.summary !== null && t.summary !== '' && t.names.length === 0,
+       'the tally says the guesses can\'t be loaded; got '
+         + JSON.stringify(t.summary));
+    same([gets(world).length, posts(world).length], [1, 0],
+         'one GET, no POST');
+    closeOut(world, 'the secret address on a dead wire');
+    await page.close();
+  }
+
+  {
+    // Replicata: a stranger on a slow connection opens the secret
+    //   address and, while the page's opening GET is still in flight,
+    //   places the dot, types a name and clicks Submit. The GET then
+    //   arrives, listing three earlier guesses.
+    // Expectata: a guess made before the answer was shown is saved, as
+    //   from the plain address: nothing is shown or sent until the GET
+    //   lands, then one POST, and the reveal is of the recorded guess,
+    //   her dot where she put it and her row marked as hers.
+    const world = makeWorld();
+    seed(world, others);
+    world.hold.GET = defer();
+    const page = await openPage(world, await profile(), DESKTOP,
+                                SITE + '?' + SKIP);
+    await aim(page, 72, 38);
+    await page.type('#snym', 'Trixie');
+    await lockIn(page);
+    await never(page, (z) => z.reveal || posts(world).length > 0,
+                'nothing is shown or sent while the GET is out');
+    world.hold.GET.go();
+    const s = await until(page, (z) => z.reveal, 'then the save reveals');
+    const all = others.concat([{ snym: 'Trixie', apai: 72, bpai: 38 }]);
+    same([s.apai, s.bpai, s.rec, s.mine, posts(world).length],
+         [72, 38, REC.recorded, ranked(all).map((g) => g.snym === 'Trixie'), 1],
+         'her guess is saved once and shown, her row marked as hers');
+    same(sheetRows(world).map((r) => r.slice(1, 4)).pop(), ['Trixie', 72, 38],
+         'the sheet has her row');
+    closeOut(world, 'the secret address, a guess while the read is out');
+    await page.close();
+  }
+
+  {
     // Replicata: earlier guessers gave names that are markup:
     //   <img src=x onerror="window.pwned=1"> and <b>bold</b>. A
     //   stranger guesses and reads the tally.
@@ -1951,11 +2133,11 @@ const others = [
 
   {
     // Replicata: earlier guessers gave email addresses, or names with
-    //   an "@" in them: laurie@secret1.example,
-    //   Gabe <gabe@secret2.example>, @secret3 (a handle),
-    //   a@secret4@secret5, and then two with the same part before the
-    //   "@", b@secret7.example and b@secret6.example, in that order. A
-    //   stranger guesses as trixie@secret8.example, reads the table,
+    //   an "@" in them: laurie@sekrit1.example,
+    //   Gabe <gabe@sekrit2.example>, @sekrit3 (a handle),
+    //   a@sekrit4@sekrit5, and then two with the same part before the
+    //   "@", b@sekrit7.example and b@sekrit6.example, in that order. A
+    //   stranger guesses as trixie@sekrit8.example, reads the table,
     //   and sorts it by name, one way and then the other.
     // Expectata: the table shows nothing after a name's first "@"
     //   (dreev, 2026-11-28: "in the results table, don't show anything
@@ -1966,15 +2148,15 @@ const others = [
     //   table shows them: the two b@ are a tie, so they keep their
     //   order of arrival either way.
     const world = makeWorld();
-    const typed = ['laurie@secret1.example', 'Gabe <gabe@secret2.example>',
-                   '@secret3', 'a@secret4@secret5', 'b@secret7.example',
-                   'b@secret6.example'];
+    const typed = ['laurie@sekrit1.example', 'Gabe <gabe@sekrit2.example>',
+                   '@sekrit3', 'a@sekrit4@sekrit5', 'b@sekrit7.example',
+                   'b@sekrit6.example'];
     const leans = [[10, 90], [90, 10], [40, 60], [30, 70], [20, 80], [15, 85]];
     seed(world, typed.map((snym, i) => ({ dvid: uuid(i + 1), snym,
                                           apai: leans[i][0], bpai: leans[i][1] })));
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
-    await page.type('#snym', 'trixie@secret8.example');
+    await page.type('#snym', 'trixie@sekrit8.example');
     await lockIn(page);
     const s = await until(page, (z) => z.reveal, 'the save reveals');
     // (a name as the table should show it: up to and including its
@@ -1983,11 +2165,14 @@ const others = [
       ? snym.slice(0, snym.indexOf('@') + 1) : snym);
     const all = typed.map((snym, i) => ({ snym, apai: leans[i][0],
                                           bpai: leans[i][1] }))
-      .concat([{ snym: 'trixie@secret8.example', apai: 72, bpai: 38 }]);
+      .concat([{ snym: 'trixie@sekrit8.example', apai: 72, bpai: 38 }]);
     same(s.names, ranked(all).map((g) => cut(g.snym)),
          'the table shows each name up to its first "@" and nothing after');
+    ok(!HTML.includes('sekrit'), 'the seeds\' marker word, sekrit, is'
+       + ' nowhere in index.html itself, so finding it in the markup'
+       + ' means a leak');
     same(await page.evaluate(() =>
-      document.documentElement.outerHTML.includes('secret')), false,
+      document.documentElement.outerHTML.includes('sekrit')), false,
          'nothing after an "@" is anywhere in the page\'s markup');
     same(sheetRows(world).map((r) => r[1]), all.map((g) => g.snym),
          'the sheet holds every name as typed');

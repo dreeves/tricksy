@@ -478,3 +478,37 @@ as in tauction.
   per 5 s, so trouble would start around 80 to 90 such tabs at once,
   and then saves would fail too. That is an estimate, not a
   measurement.
+
+## The secret address ([SEC])
+
+- An address that skips the test and shows the results (README,
+  [SEC], 2026-11-29). Never write it, or the word it is made of, in a
+  reply: sourcery records every prompt and every text block of every
+  reply (not tool calls, their output, or thinking) and publishes them
+  in sourcery.html, which the page's footer links to. Call it "the
+  secret address". dreev: "of course this is a public repo so it's
+  honor system not to use that URL but at least keep it out of the
+  sourcery transcript". A page qual fails if the word turns up, in any
+  case, in any `sourcery.*` file in the repo's root.
+- The secret address is the page's own address with "?" and the word
+  appended. In the repo the word is in plain sight, as `KEY` is: in
+  the README, and in index.html as `SKIP`, which is whether the query
+  is exactly that. The quals read the word from `SKIP`, so changing
+  the word means changing `SKIP` and nothing else. The README's
+  address lacks the "?": the first build met it with a redirect file
+  named after the word, at the cost of the word written three times,
+  and dreev had the file removed the same day ("we don't need
+  backward compatibility or anything so, yeah, kill the file, the
+  secret can just be to append "?" plus the secret word").
+- Arrived that way, the page shows the answer as soon as the opening
+  read settles, whether it worked or not (if not, the table says so,
+  as on any revealed page). If the read found this browser's own
+  guess, that is revealed, as on any visit. Otherwise the visitor has
+  no guess: the dot stays mid-square without the pulse or the sticky
+  note (both ask for a drag that the square no longer takes), so the
+  two sentences under the square say 50/50 for both poems. No row is
+  marked as theirs, there is no status line (`REC.skipped` is empty,
+  Opus 5.5's extension of dreev's call for `earlier`), and nothing is
+  sent. A guess submitted while the read is out is saved as from the
+  plain address: it was made before the answer showed. The reveal
+  doesn't scroll, as for a guess from an earlier visit.

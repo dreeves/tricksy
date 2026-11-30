@@ -462,6 +462,12 @@ const API="https://script.google.com/macros/s/AKfycbyJzDIwrrJx6tsaGTxokKD3urI6Pv
 // milliseconds, a revealed page looks for new guesses.
 const SHEET="12iPdJs573dy6AQeXmAu6_Csf5HJaGRF1u5KQNUqbduw";
 const POLL_MS=5000;
+// SKIP: whether this visit came by the secret address that skips the
+// test and shows the results ([SEC] in the README), which is the page's
+// own address with "?" and the word below appended. The word is in
+// plain sight here, as KEY is, and the same honor system covers it. It
+// stays out of the sourcery transcript (see AGENTS.md).
+const SKIP=location.search==="?secretlyskipturing";
 const $=id=>document.getElementById(id);
 const assert=(cond,msg)=>{if(!cond)throw new Error(msg)};
 // red(text): a span of text that an LLM wrote. The llm class, and the red
@@ -497,6 +503,8 @@ const REC={
   recorded:"",  // a guess recorded just now gets no line of its own
   // a guess from an earlier visit gets no line either: "it's clear from the fact that you can't use the slider" (dreev)
   earlier:"",
+  // a visit by the secret address (SKIP) with no guess on record gets none either (Opus 5.5's call, after dreev's for earlier)
+  skipped:"",
   // Shown at the reveal when the prediction could not be recorded.
   none:"Error! Failed to record your prediction. Tell dreev you saw ERROR 0149."
 };
@@ -552,7 +560,9 @@ function draw(){
   $("sb").textContent=stem("B");$("eb").replaceChildren(...ending(cur.bpai));
   // until the dot has moved, the sticky note covers the sentences'
   // endings and the dot pulses
-  const fresh=cur.apai===50&&cur.bpai===50;
+  // (both ask for a drag, so neither shows once the square takes none:
+  // the answer shown by the secret address leaves the dot unmoved)
+  const fresh=phase==="ask"&&cur.apai===50&&cur.bpai===50;
   $("postit").hidden=!fresh;$("dot").classList.toggle("fresh",fresh);
   // each corner's label grows stronger as the dot nears that corner:
   // --near is 1 with the dot in the corner, 0 with it on a far edge
@@ -699,6 +709,14 @@ function adopt(got){rows=got;loaded=true;onRows()}
 // The opening read: who has guessed so far, this browser included.
 // It settles either way, and a save waits for it (see lockIn).
 const loading=api().then(adopt).catch(err=>{stalled=true;console.error(err);if(phase==="done")tally()});
+// THE SKIP: by the secret address (SKIP), the page shows the answer as
+// soon as the opening read settles, whether it worked or not. By then
+// the answer may be out already: the read found this browser's own
+// guess, and onRows revealed it, as on any visit. Or the visitor
+// pressed Submit while the read was out, and the save goes ahead.
+// Otherwise there is no guess to show, and the dot sits where it
+// started, in the middle.
+if(SKIP)loading.then(()=>{if(phase==="ask")reveal({apai:50,bpai:50},"skipped")});
 // THE PULSE (tauction's way of polling). From the reveal on, a visible
 // page looks for new guesses every POLL_MS, and at once on coming back
 // into view. A look first takes the sheet's pulse: it asks the sheet's

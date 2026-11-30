@@ -5,8 +5,9 @@ The accuracy scores are `1000*(1-4*B)` where `B` is the Brier score.
 
 # Possible Next Tasks
 
-[none currently]
-
+* [SEC] A secret URL to skip the Turing test and see the results:
+  tricksy.dreev.es/secretlyskipturing
+  (of course this is a public repo so it's honor system not to use that URL but at least keep it out of the sourcery transcript)
 
 Saving this webcopy for possible later use:
 
