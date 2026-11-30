@@ -13,12 +13,13 @@ const fs = require('fs');
 const path = require('path');
 
 // unhush(hush, key): the email in a hush, read with the private key
-// (its PEM text). Throws unless the key is the one the hush was made
-// for.
+// (its PEM text), without the newline that the page puts after it (see
+// hush in index.html; hushes made before the page did that have none).
+// Throws unless the key is the one the hush was made for.
 function unhush(hush, key) {
   return crypto.privateDecrypt({
     key, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256',
-  }, Buffer.from(hush, 'base64')).toString('utf8');
+  }, Buffer.from(hush, 'base64')).toString('utf8').replace(/\n$/, '');
 }
 module.exports = { unhush };
 

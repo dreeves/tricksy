@@ -510,9 +510,12 @@ const HUSHKEY="MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtwncguhSN27uv5RneWfmf
 // SHA-256 under HUSHKEY, as the 512 characters of base64 that the API
 // calls a hush. The email field is hushed even when it is empty, so
 // that nobody but dreev can tell who gave an email.
+// What is encrypted is the text and a newline after it, because WebKit
+// (Safari's engine) fails to encrypt an empty text. unhush.js drops the
+// newline.
 async function hush(text){
   const key=await crypto.subtle.importKey("spki",Uint8Array.from(atob(HUSHKEY),c=>c.charCodeAt(0)),{name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
-  const bytes=new Uint8Array(await crypto.subtle.encrypt({name:"RSA-OAEP"},key,new TextEncoder().encode(text)));
+  const bytes=new Uint8Array(await crypto.subtle.encrypt({name:"RSA-OAEP"},key,new TextEncoder().encode(text+"\n")));
   return btoa(String.fromCharCode(...bytes));
 }
 let rows=[],loaded=false,stalled=false,phase="ask",cur={apai:50,bpai:50},pending=null,dragging=false;

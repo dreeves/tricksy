@@ -99,9 +99,10 @@ const SERVED = HTML.replace('const HUSHKEY="' + HUSHKEY + '";',
                             () => 'const HUSHKEY="' + TESTKEY.pub + '";');
 ok(SERVED !== HTML, 'the page is served with the quals\' public key in'
    + ' place of dreev\'s');
-// hushOf(text): text hushed as the page hushes it, under the quals' key
-// (for the guesses a qual seeds the sheet with). unhushed(hush): what
-// unhush.js reads out of a hush with the quals' private key.
+// hushOf(text): text hushed under the quals' key as the page first did
+// it, without the newline it now puts after the text (for the guesses a
+// qual seeds the sheet with). unhushed(hush): what unhush.js reads out
+// of a hush with the quals' private key.
 const hushOf = (text) => crypto.publicEncrypt({
   key: crypto.createPublicKey({ key: Buffer.from(TESTKEY.pub, 'base64'),
                                 format: 'der', type: 'spki' }),
@@ -2309,6 +2310,17 @@ const others = [
          'the longest email is hushed and read back whole');
     closeOut(world, 'the longest email');
     await page.close();
+  }
+
+  {
+    // Replicata: the sheet holds hushes from before the page put a
+    //   newline after the email it hushes. One visitor gave
+    //   laurie@example.org, another gave no email. Read both with
+    //   unhush.js.
+    // Expectata: each email as it was typed.
+    same(['laurie@example.org', ''].map((email) => unhushed(hushOf(email))),
+         ['laurie@example.org', ''],
+         'unhush.js reads hushes from before the newline');
   }
 
   {

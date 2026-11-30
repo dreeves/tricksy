@@ -88,7 +88,7 @@ TAX") and an appendix on making a Sheet writable from a static site.
 
 ## Quals
 
-`npm run quals` runs four suites. The first three touch no network:
+`npm run quals` runs five suites. The first four touch no network:
 
 - [quals/gas-quals.js](quals/gas-quals.js): the real Code.gs on an
   in-memory fake spreadsheet ([quals/fake-gas.js](quals/fake-gas.js)).
@@ -96,6 +96,9 @@ TAX") and an appendix on making a Sheet writable from a static site.
   table in Playwright WebKit, with the same fake spreadsheet. Install
   the browser with `npx playwright-core install webkit`. Run this
   suite alone with `npm run quals:lines`.
+- [quals/save-quals.js](quals/save-quals.js): saving a guess, in the
+  same WebKit and with the same fake spreadsheet. The page quals make
+  their saves in Chrome, whose crypto is not WebKit's (see The email).
 - [quals/page-quals.js](quals/page-quals.js): the real index.html in
   headless Chrome at its real URL, with API requests answered by the
   real Code.gs on the fake. Screenshots land in quals/screenshots/.
@@ -547,6 +550,21 @@ as in tauction.
   nothing else). It holds up to 318 bytes. The field's maxlength is
   254, the longest an email address can be, and the browser's email
   rule keeps what it holds to ASCII.
+- What is encrypted is the email and a newline after it, which
+  unhush.js drops. Without the newline, a blank email is an empty text,
+  and WebKit (Safari's engine, and nearly every iPhone browser's) fails
+  to encrypt that: "OperationError". Found 2026-11-30, looking into a
+  visitor's ERROR 1820. The field had been live since 2026-11-29, about
+  17:36 Pacific, and from then until the newline shipped, presumably
+  nobody on WebKit could save a guess without giving an email. Seen in
+  Playwright's WebKit 27.2 and in macOS 27.2.1's own (not tried on an
+  iPhone); Chrome 158 and Firefox 159 encrypt an empty text.
+  [WebKit](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/crypto/cocoa/CryptoAlgorithmRSA_OAEPCocoa.cpp)
+  passes a pointer to the text to Apple's CommonCrypto, which
+  [refuses a null one](https://github.com/apple-oss-distributions/CommonCrypto/blob/main/lib/CommonRSACryptor.c).
+  (That an empty text's pointer is null is inferred.) Hushes made
+  without the newline still read. Tabs opened before it ships go on
+  making them.
 - An empty field is hushed too, so every row has a hush, nobody but
   dreev can tell who gave an email, and no code anywhere branches on
   "no email".
@@ -563,7 +581,8 @@ as in tauction.
   none).
 - Quals: page-quals makes a pair of its own with hushkey.js and serves
   the page with that public key in place of `HUSHKEY`, so it can read
-  what the page sends. A static qual checks that `HUSHKEY` is a
+  what the page sends. (save-quals does likewise, with a pair it makes
+  itself.) A static qual checks that `HUSHKEY` is a
   3072-bit RSA key; that the file in ~/.ssh is its other half, only a
   round trip like the one above shows.
 - The page never reads a hush. After the reveal the grayed email field
