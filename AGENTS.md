@@ -413,9 +413,18 @@ one). Its early returns are state guards that real events reach (a
 press on the square after the reveal); a state that only a bug could
 reach is an assert. An uncaught error, or a rejected promise that
 nothing caught, shows in a line pinned to the top of the page as well
-as in the console. A failed look for news (see Polling) is the one
-failure that is quiet on purpose: a console warning and nothing else,
-as in tauction.
+as in the console. A failed look for news (see Polling) gets a console
+warning, as in tauction.
+
+If a save loses its connection while sending the POST or reading its
+reply, the page logs the error and sends the same body again one second
+later. After a second loss, or immediately on an API refusal, ERROR 1820
+offers a manual retry. The tab keeps the submitted body in sessionStorage
+under its device id, with the optional email already encrypted. On a
+reload of the ordinary page, the opening GET checks for the recorded
+guess before the page resends anything. Confirmation clears the stored
+body. If sessionStorage is unavailable, the console gets a warning and
+the visitor can still retry in the open page.
 
 ## The table ([TAB])
 

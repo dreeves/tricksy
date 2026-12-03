@@ -1688,11 +1688,11 @@ const others = [
   {
     // Replicata: a stranger locks in a guess, and Google's relay
     //   answers the save with its HTML "Page Not Found" (as it
-    //   sometimes does) instead of the script's JSON.
+    //   sometimes does) instead of the script's JSON. The visitor
+    //   retries after the relay recovers.
     // Expectata: the answer stays hidden. The page says the save
-    //   failed and shows the diagnostic (the 404). It offers to show
-    //   the answer anyway; taking the offer reveals it and says the
-    //   guess wasn't recorded. The sheet stays empty.
+    //   failed and shows the diagnostic (the 404). The sheet stays
+    //   empty until the visitor retries, then the save reveals.
     const world = makeWorld();
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
@@ -1705,12 +1705,18 @@ const others = [
     ok(/404/.test(s.why), 'the failure shows the diagnostic; got ' + s.why);
     same(s.lock.disabled, true, 'the lock stays grayed after a failure');
     same(await firstPersons(page), [],
-         'no first-person pronoun in the diagnostic or the offer');
-    await page.click('#gShow');
-    const t = await until(page, (z) => z.reveal, 'the offer reveals');
-    same([t.rec, t.seals], [REC.none, [KEY.ai]],
-         'the page admits the guess was not recorded');
+         'no first-person pronoun in the diagnostic or the retry button');
+    ok(!await page.$('#gShow'), 'no button reveals an unconfirmed guess');
     same(sheetRows(world), [], 'the sheet stays empty');
+    same(posts(world).length, 1, 'a 404 is reported on the first POST');
+    world.net.POST = 'ok';
+    await page.click('#retry');
+    const t = await until(page, (z) => z.reveal, 'the confirmed retry reveals');
+    same([t.rec, t.seals, t.mine, posts(world).length],
+         [REC.recorded, [KEY.ai], [true], 2],
+         'the manual retry saves the guess and reveals the answer');
+    same(sheetRows(world).map((r) => r.slice(1, 4)), [['Trixie', 72, 38]],
+         'the sheet holds the original guess once');
     closeOut(world, 'a bounced save');
     await page.close();
   }
@@ -1733,6 +1739,7 @@ const others = [
        .test(s.why) && !s.reveal,
        'the server\'s refusal is shown whole, the answer is not; got '
          + s.why);
+    same(posts(world).length, 1, 'a server refusal is reported on the first POST');
     closeOut(world, 'a refused save');
     await page.close();
   }
@@ -1740,34 +1747,149 @@ const others = [
   {
     // Replicata: the wire dies. A stranger opens the page (the opening
     //   GET fails), places the dot, types a name and locks in (the
-    //   POST fails too), then asks to see the answer anyway.
-    // Expectata: the page is usable throughout; the failed save says
-    //   so; the reveal says the guess wasn't recorded and that other
-    //   people's guesses can't be loaded.
+    //   POST fails too), then retries once the wire is back.
+    // Expectata: the failed save says so with the guess held in place.
+    //   The answer stays hidden until the original guess is recorded.
     const world = makeWorld();
     world.net.GET = 'down';
     world.net.POST = 'down';
     const page = await openPage(world, await profile());
     await aim(page, 72, 38);
     await page.type('#snym', 'Trixie');
+    await page.type('#email', 'trixie@example.org');
     await lockIn(page);
     const s = await until(page, (z) => z.fail, 'a dead wire says so');
     ok(s.why !== '' && !s.reveal, 'the failure is explained');
-    await page.click('#gShow');
-    const t = await until(page, (z) => z.reveal, 'the offer reveals');
-    same(t.rec, REC.none, 'the guess was not recorded');
-    same(await page.evaluate(() => {
-      const notice = document.querySelector('#tally > p');
-      return [getComputedStyle(notice).color === window.llmReds()[0],
-              notice.querySelectorAll('.llm').length];
-    }), [false, 0], 'the notice above the table is not LLM-red');
-    ok(t.summary !== null && t.summary !== '' && t.names.length === 0,
-       'the tally says the guesses can\'t be loaded; got '
-         + JSON.stringify(t.summary));
-    same(await firstPersons(page), [],
-         'no first-person pronoun in the lines about an unrecorded guess'
-           + ' and unloadable guesses');
+    same([s.snym, s.email, s.lock, s.padDone, s.apai, s.bpai],
+         [{ shown: true, disabled: true, value: 'Trixie' },
+          { shown: true, disabled: true, value: 'trixie@example.org' },
+          { shown: true, disabled: true }, true, 72, 38],
+         'the locked fields and dot keep the guess intact');
+    same(posts(world).length, 2, 'the dead connection gets one automatic retry');
+    world.net.GET = 'ok';
+    world.net.POST = 'ok';
+    await never(page, (z) => z.reveal || !z.fail || posts(world).length > 2,
+                'restoring the connection leaves the decision to the visitor');
+    await page.click('#retry');
+    const t = await until(page, (z) => z.reveal, 'the confirmed retry reveals');
+    same([t.rec, t.mine, posts(world).length], [REC.recorded, [true], 3],
+         'the manual retry produces one confirmed save');
+    same(sheetRows(world).map((r) => [...r.slice(1, 4), unhushed(r[6])]),
+         [['Trixie', 72, 38, 'trixie@example.org']],
+         'the sheet holds the original prediction, name and email once');
     closeOut(world, 'a dead wire');
+    await page.close();
+  }
+
+  for (const landed of [false, true]) {
+    // Replicata: A submits, gets no reply to either POST, and follows
+    //   the advice to reload once the connection is back. The server
+    //   either missed the request or recorded it before the reply died.
+    // Expectata: the opening GET settles first. A sees the original
+    //   guess recorded exactly once without retyping anything. Only a
+    //   missing guess needs another POST, with the original ciphertext.
+    //   The plaintext email never enters browser storage. Once the
+    //   record is confirmed the tab forgets the pending request.
+    const world = makeWorld();
+    world.net.POST = 'down';
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'A');
+    const email = 'trixie@example.org';
+    await page.type('#email', email);
+    await lockIn(page);
+    const failed = await until(page, (z) => z.fail, 'the lost replies surface');
+    const attempts = posts(world);
+    same(attempts.length, 2, 'two POSTs failed to return a reply');
+    const body = attempts[0].body;
+    const { hush, dvid } = JSON.parse(body);
+    const storage = () => page.evaluate(() =>
+      JSON.stringify([localStorage, sessionStorage]));
+    ok(!(await storage()).includes(email), 'no plaintext email in browser storage');
+    if (landed) seed(world, [JSON.parse(body)]);
+    world.net.POST = 'ok';
+    world.hold.GET = defer();
+    await page.reload({ waitUntil: 'load' });
+    await until(page, () => gets(world).length === 2, 'reload checks for a record');
+    await never(page, (z) => z.reveal || posts(world).length > 2,
+                'the tab waits for the opening GET before resubmitting');
+    world.hold.GET.go();
+    const back = await until(page, (z) => z.reveal,
+                             'reload confirms the original guess without reentry');
+    same([back.dvid, back.snym.value, back.apai, back.bpai, back.mine],
+         [failed.dvid, 'A', 72, 38, [true]], 'the original guess is revealed');
+    same(posts(world).slice(2).map((c) => c.body), landed ? [] : [body],
+         'reload only resends the identical request when the GET finds no record');
+    same(sheetRows(world).map((r) => [...r.slice(0, 4), r[6]]),
+         [[dvid, 'A', 72, 38, hush]], 'one row with the original encrypted email');
+    same(unhushed(hush), email, 'the original email decrypts correctly');
+    const saved = await storage();
+    ok(!saved.includes(hush) && !saved.includes(email),
+       'confirmation clears the pending email and ciphertext from browser storage');
+    const count = posts(world).length;
+    await page.reload({ waitUntil: 'load' });
+    await until(page, (z) => z.reveal, 'another reload finds the confirmed guess');
+    same(posts(world).length, count, 'another reload sends no POST');
+    closeOut(world, landed ? 'reload after a lost reply'
+                           : 'reload after a lost request');
+    await page.close();
+  }
+
+  {
+    // Replicata: session storage is full when A submits on a healthy
+    //   connection. Expectata: the write failure is reported in the
+    //   console and the guess still reaches the sheet exactly once.
+    const world = makeWorld();
+    const page = await openPage(world, await profile());
+    await page.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === sessionStorage) {
+          throw new DOMException('Storage is full', 'QuotaExceededError');
+        }
+        return setItem.call(this, key, value);
+      };
+    });
+    await aim(page, 72, 38);
+    await page.type('#snym', 'A');
+    await lockIn(page);
+    const t = await until(page, (z) => z.reveal, 'the healthy save reveals');
+    same([posts(world).length, sheetRows(world).map((r) => r.slice(1, 4)),
+          t.mine], [1, [['A', 72, 38]], [true]],
+         'a full session store does not cost the guess');
+    ok(world.warnings.some((w) => /quota|storage/i.test(w)),
+       'the console reports the session storage failure; got '
+         + JSON.stringify(world.warnings));
+    closeOut(world, 'session storage full');
+    await page.close();
+  }
+
+  for (const skip of [false, true]) {
+    // Replicata: a save fails. Before the tab reloads on a healthy
+    //   connection, either the browser changes hands (a new dvid) or
+    //   the visitor deliberately navigates to the secret address.
+    // Expectata: neither action sends the old submission. The next
+    //   visitor gets a fresh square; the secret address shows results.
+    const world = makeWorld();
+    world.net.POST = 'down';
+    const page = await openPage(world, await profile());
+    await aim(page, 72, 38);
+    await page.type('#snym', 'A');
+    await lockIn(page);
+    const first = await until(page, (z) => z.fail, 'the first save failed');
+    const before = posts(world).length;
+    world.net.POST = 'ok';
+    if (!skip) await page.evaluate(() => localStorage.removeItem('tricksy-dvid'));
+    await page.goto(skip ? SITE + '?' + SKIP : SITE, { waitUntil: 'load' });
+    await until(page, () => gets(world).length === 2, 'the new visit checks the sheet');
+    if (skip) await until(page, (z) => z.reveal, 'the secret address reveals');
+    const t = await never(page, (z) =>
+      z.reveal !== skip || posts(world).length !== before,
+      'neither a hand-off nor a skip submits the previous guess');
+    same([t.dvid === first.dvid, t.snym.value, t.apai, t.bpai, sheetRows(world)],
+         [skip, '', 50, 50, []], 'no old guess on the page or in the sheet');
+    closeOut(world, skip ? 'skip with an unconfirmed guess'
+                         : 'hand-off with an unconfirmed guess');
     await page.close();
   }
 
@@ -1952,8 +2074,8 @@ const others = [
 
   {
     // Replicata: nobody has guessed. The wire to the API is dead when
-    //   a stranger opens the page, locks in, and asks to see the
-    //   answer anyway. Then the wire comes back, and Zed guesses.
+    //   a stranger opens the secret address. Then the wire comes back,
+    //   and Zed guesses.
     // Expectata: the revealed page, which said that the guesses can't
     //   be loaded, stops saying so as soon as a read works (the table
     //   is empty: nobody is on record). Then Zed's row and dot arrive.
@@ -1961,14 +2083,9 @@ const others = [
     world.tick = 100;
     world.gas.doGet({ parameter: {} });  // (the sheet has its empty tab)
     world.net.GET = 'down';
-    world.net.POST = 'down';
-    const page = await openPage(world, await profile());
-    await aim(page, 72, 38);
-    await page.type('#snym', 'a stranger');
-    await lockIn(page);
-    await until(page, (z) => z.fail, 'a dead wire says so');
-    await page.click('#gShow');
-    const t = await until(page, (z) => z.reveal, 'the offer reveals');
+    const page = await openPage(world, await profile(), DESKTOP,
+                                SITE + '?' + SKIP);
+    const t = await until(page, (z) => z.reveal, 'the secret address reveals');
     ok(t.summary !== '' && t.names.length === 0,
        'the tally says the guesses can\'t be loaded; got '
          + JSON.stringify(t.summary));
@@ -2108,6 +2225,13 @@ const others = [
          + JSON.stringify(t.summary));
     same([gets(world).length, posts(world).length], [1, 0],
          'one GET, no POST');
+    same(await page.evaluate(() => {
+      const notice = document.querySelector('#tally > p');
+      return [getComputedStyle(notice).color === window.llmReds()[0],
+              notice.querySelectorAll('.llm').length];
+    }), [false, 0], 'the notice above the table is not LLM-red');
+    same(await firstPersons(page), [],
+         'no first-person pronoun in the notice about unloadable guesses');
     closeOut(world, 'the secret address on a dead wire');
     await page.close();
   }
@@ -2634,7 +2758,7 @@ const others = [
     //   the line under the button about what locking in means, the
     //   hint about a poem left on the fence,
     //   the notice that a guess is being recorded, the sentence shown
-    //   when a save fails, and the line saying a guess wasn't recorded.
+    //   when a save fails, and the status after a save.
     // Expectata: none of those is red, nor is the email field's
     //   placeholder (dreev's too), nor a name or an email the visitor
     //   types. What an LLM wrote still is: the diagnostic inside the
@@ -2653,7 +2777,7 @@ const others = [
                emailTyped: hue($('email')),
                typed: hue($('snym')), consent: hue($('consent')),
                hint: hue($('hint')),
-               why: hue($('why')),
+               why: hue($('why')), retry: hue($('retry')),
                cite: hue(document.querySelector('.epi cite')),
                diag: diag ? { hue: hue(diag), text: diag.textContent } : null };
     });
@@ -2698,14 +2822,16 @@ const others = [
     await until(page, (z) => z.fail, 'a bounced save says so');
     c = await hues();
     ok(c.why !== c.red, 'the failure sentence is not LLM-red; got ' + c.why);
+    ok(c.retry !== c.red, 'the retry label is not LLM-red; got ' + c.retry);
     ok(c.diag !== null && c.diag.hue === c.red && /404/.test(c.diag.text),
        'the diagnostic inside the failure sentence is LLM-red; got '
          + JSON.stringify(c.diag));
     // ...and after the reveal: the heading, the notes under the table
     // (all but the words of Claude's they quote) and the footer's
     // device-wiping control are dreev's words too.
-    await page.click('#gShow');
-    await until(page, (z) => z.reveal, 'the offer reveals');
+    world.net.POST = 'ok';
+    await page.click('#retry');
+    await until(page, (z) => z.reveal, 'the confirmed retry reveals');
     const after = await page.evaluate(() => {
       const hue = (el) => getComputedStyle(el).color;
       const how = document.getElementById('how');
@@ -2738,8 +2864,8 @@ const others = [
          + ' Claude\'s they quote; got ' + JSON.stringify([after.notes, after.quoted]));
     ok(after.wipe !== after.footRed,
        'the device-wiping control is not LLM-red; got ' + after.wipe);
-    ok(after.rec[0] === REC.none && after.rec[1] !== after.red,
-       'the line saying the guess wasn\'t recorded is not LLM-red; got '
+    ok(after.rec[0] === REC.recorded && after.rec[1] !== after.red,
+       'the record status is not LLM-red; got '
          + JSON.stringify(after.rec));
     // dreev's own introduction to the after-matter is not red; words
     // of Claude's that it quotes are
